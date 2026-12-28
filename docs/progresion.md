@@ -76,4 +76,4 @@ El bot de QA juega con arrastre real y elige el objeto elegible más cercano cad
 | Nivel 4 | pocos segundos después (umbral 140; no medido) | 24.6 s (335 de masa) |
 | Radio a los 28.6 s | > 60 (llegaba a 64–88) | 41.2 (masa 427) |
 
-En la corrida de QA con peligros activos, el bot alcanzó el nivel 3 a los 17.25 s. El HUD y las capturas de `public/screenshots/` se actualizaron con esta nueva curva.
+En las corridas de QA con peligros activos, el bot alcanzó el nivel 3 entre los 16.1 s (producción) y los 17.25 s (local). El HUD y las capturas de `public/screenshots/` se actualizaron con esta nueva curva.
