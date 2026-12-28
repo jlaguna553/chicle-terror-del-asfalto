@@ -1,0 +1,35 @@
+{
+  "name": "chicle-terror-del-asfalto",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Chicle: Terror del Asfalto — juego web mobile-first e instalable como PWA.",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 3007",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 3007",
+    "typecheck": "tsc --noEmit",
+    "test:qa": "node scripts/qa.mjs",
+    "icons": "node scripts/gen-icons.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/fredoka": "^6.0.0",
+    "@fontsource-variable/nunito": "^6.0.1",
+    "@fontsource/titan-one": "^6.0.0",
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "playwright-core": "^1.66.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}

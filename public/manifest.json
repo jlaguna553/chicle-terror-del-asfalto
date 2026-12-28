@@ -1,0 +1,53 @@
+{
+  "id": "/",
+  "name": "Chicle: Terror del Asfalto",
+  "short_name": "Chicle",
+  "description": "Estira un chicle gigante, absorbe todo lo que quepa en tu cuerpo y sobrevive a tenis, espátulas y charcos de agua caliente.",
+  "lang": "es-MX",
+  "dir": "ltr",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#f4e4c8",
+  "theme_color": "#f2b44c",
+  "categories": ["games", "entertainment"],
+  "prefer_related_applications": false,
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/menu-mobile.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Menú principal de Chicle: Terror del Asfalto"
+    },
+    {
+      "src": "/screenshots/gameplay-mobile.png",
+      "sizes": "780x1688",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Partida en la banqueta: absorbe objetos y esquiva peligros"
+    }
+  ]
+}
