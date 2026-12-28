@@ -156,9 +156,9 @@ function fillCircles(
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
   private background: HTMLCanvasElement | null = null;
-  private worldW = 450;
+  private worldW = 500;
   private worldH = 800;
-  private pixelW = 450;
+  private pixelW = 500;
   private pixelH = 800;
   private scale = 1;
 
@@ -166,7 +166,7 @@ export class Renderer {
     this.ctx = ctx;
   }
 
-  /** Recalcula la escala lógica (ancho fijo de 450) y regenera la banqueta. */
+  /** Recalcula la escala lógica (ancho fijo de 500) y regenera la banqueta. */
   resize(
     worldW: number,
     worldH: number,
@@ -375,7 +375,7 @@ export class Renderer {
     };
 
     // Juntas verticales (filas tipo ladrillo) y grietas que nacen de ellas
-    const columnBases = [322, 112, 342, 120, 336, 132];
+    const columnBases = [0.72, 0.24, 0.77, 0.21, 0.79, 0.27].map((f) => f * w);
     for (let row = 0; row < jointYs.length - 1; row += 1) {
       const yTop = jointYs[row];
       const yBot = jointYs[row + 1];

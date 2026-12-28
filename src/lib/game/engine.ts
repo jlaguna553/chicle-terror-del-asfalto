@@ -1,5 +1,6 @@
 import { audio } from "./audio";
 import {
+  CRUSH_MASS_LOSS,
   ELIGIBLE_LEVEL_WEIGHTS,
   HUD_INTERVAL,
   MAX_ATTACHED_VISUAL,
@@ -7,6 +8,7 @@ import {
   OBJECT_DEFS,
   OBJECT_TYPES_BY_LEVEL,
   ROUND_DURATION,
+  SPATULA_MASS_LOSS,
   START_MASS,
   STEP,
   WORLD_WIDTH,
@@ -387,9 +389,10 @@ export class ChicleEngine {
   private computeField(worldH: number): GameField {
     const left = 18;
     const right = WORLD_WIDTH - 18;
-    const top = 124;
-    // Reserva ~150 px CSS abajo para el joystick y el botón Estirar.
-    const bottom = Math.max(top + 330, worldH - 190);
+    // Reservas proporcionales al nuevo lienzo de 500 unidades: dejan libre el
+    // HUD arriba y el joystick/Estirar abajo en cualquier proporción 9:16+.
+    const top = 138;
+    const bottom = Math.max(top + 410, worldH - 212);
     return {
       left,
       right,
@@ -484,8 +487,8 @@ export class ChicleEngine {
 
     // Carga inicial: mayoría de nivel 1, algunos niveles 2 y 3 como anzuelo visual.
     const initialCounts: Array<[ObjectLevel, number]> = [
-      [1, 10],
-      [2, 5],
+      [1, 11],
+      [2, 4],
       [3, 2],
     ];
     for (const [level, count] of initialCounts) {
@@ -495,9 +498,9 @@ export class ChicleEngine {
     }
 
     this.spawnTimer = 0.9;
-    this.nextSneakerAt = 4.5;
-    this.nextSpatulaAt = 9.2;
-    this.nextPuddleAt = 12.4;
+    this.nextSneakerAt = 5.0;
+    this.nextSpatulaAt = 10.5;
+    this.nextPuddleAt = 13.5;
     audio.setSizzle(false);
     this.hudDirty = true;
   }
@@ -1277,7 +1280,7 @@ export class ChicleEngine {
   }
 
   private maxAttachedForMass(mass: number): number {
-    return clamp(2 + Math.floor((mass - START_MASS) / 6), 0, MAX_ATTACHED_VISUAL);
+    return clamp(2 + Math.floor((mass - START_MASS) / 8), 0, MAX_ATTACHED_VISUAL);
   }
 
   private limitAttachedVisuals(scatter: boolean): number {
@@ -1474,7 +1477,7 @@ export class ChicleEngine {
     }
     const launchSpeed = this.stats.maxSpeed * 1.28;
     this.applyImpactDamage(
-      0.28,
+      CRUSH_MASS_LOSS,
       "crushed",
       "¡APLASTADO!",
       awayX * launchSpeed,
@@ -1621,7 +1624,7 @@ export class ChicleEngine {
           }
           sp.hitCooldown = 1.1;
           const hit = this.applyImpactDamage(
-            0.12,
+            SPATULA_MASS_LOSS,
             "swept",
             "¡BARRIDO!",
             lvx,
@@ -1874,9 +1877,9 @@ export class ChicleEngine {
 
     this.spawnTimer -= dt;
     const maxObjects =
-      19 + Math.min(4, Math.floor(elapsed / 18)) + (p.level >= 3 ? 2 : 0);
+      20 + Math.min(5, Math.floor(elapsed / 18)) + (p.level >= 3 ? 2 : 0);
     if (this.spawnTimer <= 0 && s.objects.length < maxObjects) {
-      const batch = s.objects.length < 12 ? 2 : 1;
+      const batch = s.objects.length < 14 ? 2 : 1;
       for (let i = 0; i < batch && s.objects.length < maxObjects; i += 1) {
         this.spawnRandomObject();
       }

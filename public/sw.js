@@ -1,5 +1,5 @@
 /* Chicle: Terror del Asfalto — service worker de app shell + runtime cache. */
-const CACHE_NAME = "chicle-asfalto-v1.0.0";
+const CACHE_NAME = "chicle-asfalto-v1.1.0";
 const APP_SHELL = [
   "/",
   "/manifest.json",

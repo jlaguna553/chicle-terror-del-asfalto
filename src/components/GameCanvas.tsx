@@ -286,7 +286,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
       <div ref={wrapRef} className="absolute inset-0 overflow-hidden">
         <canvas
           ref={canvasRef}
-          width={450}
+          width={500}
           height={800}
           className="canvas-play block h-full w-full cursor-crosshair touch-none select-none"
           aria-label="Campo de juego de Chicle: Terror del Asfalto. Arrastra para moverte y absorbe objetos."

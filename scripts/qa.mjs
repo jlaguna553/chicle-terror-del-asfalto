@@ -102,9 +102,11 @@ async function botPlay(page, { targetSticky = 60, maxMs = 30000 } = {}) {
   });
   let state = await engineState(page);
   const toPage = (wx, wy) => ({
-    x: rect.x + (wx / 450) * rect.width,
-    y: rect.y + (wy / 450) * rect.width,
+    x: rect.x + (wx / 500) * rect.width,
+    y: rect.y + (wy / 500) * rect.width,
   });
+  const levelTimeline = {};
+  if (state) levelTimeline[state.level] = Number(state.elapsed.toFixed(2));
   const start = toPage(state.player.x, state.player.y);
   await page.mouse.move(start.x, start.y);
   await page.mouse.down();
@@ -113,6 +115,9 @@ async function botPlay(page, { targetSticky = 60, maxMs = 30000 } = {}) {
     while (Date.now() - started < maxMs) {
       state = await engineState(page);
       if (!state || state.roundOver) break;
+      if (!(state.level in levelTimeline)) {
+        levelTimeline[state.level] = Number(state.elapsed.toFixed(2));
+      }
       if (state.sticky >= targetSticky) break;
       const eligible = state.objects.filter((o) => o.level <= state.level);
       if (eligible.length > 0) {
@@ -134,7 +139,14 @@ async function botPlay(page, { targetSticky = 60, maxMs = 30000 } = {}) {
     await page.mouse.up();
   }
   await sleep(160);
-  return engineState(page);
+  const finalState = await engineState(page);
+  if (finalState) {
+    if (!(finalState.level in levelTimeline)) {
+      levelTimeline[finalState.level] = Number(finalState.elapsed.toFixed(2));
+    }
+    finalState.levelTimeline = levelTimeline;
+  }
+  return finalState;
 }
 
 const browser = await chromium.launch({
@@ -470,9 +482,9 @@ try {
   await sleep(450);
 
   // Bot: arrastre directo, absorción y niveles
-  let bot = await botPlay(page, { targetSticky: 62, maxMs: 30000 });
-  if (!bot || bot.sticky < 55) {
-    bot = await botPlay(page, { targetSticky: 55, maxMs: 22000 });
+  let bot = await botPlay(page, { targetSticky: 150, maxMs: 36000 });
+  if (!bot || bot.sticky < 110) {
+    bot = await botPlay(page, { targetSticky: 110, maxMs: 22000 });
   }
   report.notes.bot = bot
     ? {
@@ -484,6 +496,7 @@ try {
         attached: bot.player.attached,
         combo: bot.combo,
         roundOver: bot.roundOver,
+        levelTimeline: bot.levelTimeline,
       }
     : null;
   check(
@@ -502,10 +515,26 @@ try {
     hudScoreText.replace(/[^\d]/g, "") === String(bot.score),
     `HUD=${hudScoreText} motor=${bot.score}`,
   );
+  const timeline = bot?.levelTimeline ?? {};
+  check(
+    "Progresión pausada: nivel 2 del bot no cae en el primer segundo",
+    timeline[2] === undefined || timeline[2] >= 2.0,
+    JSON.stringify(timeline),
+  );
+  check(
+    "Progresión pausada: nivel 3 del bot no llega antes de 8 s",
+    timeline[3] === undefined || timeline[3] >= 8.0,
+    JSON.stringify(timeline),
+  );
+  check(
+    "Progresión pausada: nivel 4 del bot no llega antes de 18 s",
+    timeline[4] === undefined || timeline[4] >= 18.0,
+    JSON.stringify(timeline),
+  );
   // Pausa el director y deja una escena limpia (sin tenis encima) para la captura.
   await debugCall(page, "debugSetDirector", false);
   await debugCall(page, "debugClearHazards");
-  await debugCall(page, "debugTeleport", 225, 430);
+  await debugCall(page, "debugTeleport", 250, 430);
   const elapsedNow = 75 - bot.timeLeft;
   const needAdvance = Math.max(0.2, Math.min(6.5, 7.0 - elapsedNow));
   await debugCall(page, "debugAdvance", needAdvance);
@@ -561,20 +590,21 @@ try {
   await debugCall(page, "debugSetDirector", false);
   await debugCall(page, "debugClearHazards");
   await debugCall(page, "debugClearObjects");
-  await debugCall(page, "debugTeleport", 225, 360);
-  await debugCall(page, "debugSetMass", 40);
+  await debugCall(page, "debugSetTimeLeft", 42);
+  await debugCall(page, "debugTeleport", 250, 360);
+  await debugCall(page, "debugSetMass", 70);
   await debugCall(page, "debugSetInvuln", 0);
   await advance(page, 4.6); // limpia cooldown/invuln y estados temporales
   await debugCall(page, "debugClearHazards");
-  await debugCall(page, "debugTeleport", 225, 360);
-  await debugCall(page, "debugSetMass", 40);
+  await debugCall(page, "debugTeleport", 250, 360);
+  await debugCall(page, "debugSetMass", 70);
   await debugCall(page, "debugSetInvuln", 0);
   await advance(page, 0.12);
 
   // 3.1 Tenis aplasta
   let before = await engineState(page);
   const vCount0 = await page.evaluate(() => window.__vibrations?.length ?? 0);
-  await debugCall(page, "debugSpawnSneaker", 225, 360, 2.4);
+  await debugCall(page, "debugSpawnSneaker", 250, 360, 2.4);
   await page.waitForTimeout(180);
   await shot(page, "10_sneaker_warning.png");
   const warningState = await engineState(page);
@@ -595,7 +625,7 @@ try {
   const vCount1 = await page.evaluate(() => window.__vibrations?.length ?? 0);
   await shot(page, "11_stomp.png");
   check(
-    "Tenis: si te pisa siendo pequeño pierdes ~28% de masa",
+    "Tenis: si te pisa siendo pequeño pierdes ~24% de masa",
     crushed.mass < before.mass * 0.8 && crushed.mass > before.mass * 0.65 && crushed.score === before.score,
     `masa ${before.mass} → ${crushed.mass}`,
   );
@@ -608,12 +638,12 @@ try {
 
   // 3.2 Dash-latch: pegarse a la suela
   await debugCall(page, "debugClearHazards");
-  await debugCall(page, "debugTeleport", 225, 360);
-  await debugCall(page, "debugSetMass", 40);
+  await debugCall(page, "debugTeleport", 250, 360);
+  await debugCall(page, "debugSetMass", 70);
   await debugCall(page, "debugSetInvuln", 0);
   await advance(page, 0.15);
   before = await engineState(page);
-  await debugCall(page, "debugSpawnSneaker", 225, 360, 1.0);
+  await debugCall(page, "debugSpawnSneaker", 250, 360, 1.0);
   await advance(page, 0.72); // quedan 0.28 s para la pisada
   await page.locator(".dash-btn").click({ force: true });
   await sleep(35);
@@ -636,12 +666,12 @@ try {
 
   // 3.3 Nivel 3+: se pega automático
   await debugCall(page, "debugClearHazards");
-  await debugCall(page, "debugTeleport", 225, 360);
-  await debugCall(page, "debugSetMass", 75);
+  await debugCall(page, "debugTeleport", 250, 360);
+  await debugCall(page, "debugSetMass", 200);
   await debugCall(page, "debugSetInvuln", 0);
   await advance(page, 0.2);
   before = await engineState(page);
-  await debugCall(page, "debugSpawnSneaker", 225, 360, 0.6);
+  await debugCall(page, "debugSpawnSneaker", 250, 360, 0.6);
   await advance(page, 0.65);
   const bigLatch = await engineState(page);
   check(
@@ -654,7 +684,7 @@ try {
   // 3.4 Espátula
   await debugCall(page, "debugClearHazards");
   await debugCall(page, "debugTeleport", 160, 360);
-  await debugCall(page, "debugSetMass", 40);
+  await debugCall(page, "debugSetMass", 70);
   await debugCall(page, "debugSetInvuln", 0);
   await advance(page, 0.15);
   before = await engineState(page);
@@ -664,7 +694,7 @@ try {
   await advance(page, 0.4);
   const swept = await engineState(page);
   check(
-    "Espátula: barre en línea recta y golpea si no esquivas (−12% masa)",
+    "Espátula: barre en línea recta y golpea si no esquivas (−10% masa)",
     swept.mass < before.mass * 0.93 && swept.mass > before.mass * 0.82,
     `masa ${before.mass} → ${swept.mass}`,
   );
@@ -672,12 +702,12 @@ try {
 
   // 3.5 Charco de agua caliente
   await debugCall(page, "debugClearHazards");
-  await debugCall(page, "debugTeleport", 225, 360);
-  await debugCall(page, "debugSetMass", 50);
+  await debugCall(page, "debugTeleport", 250, 360);
+  await debugCall(page, "debugSetMass", 70);
   await debugCall(page, "debugSetInvuln", 0);
   await advance(page, 0.15);
   before = await engineState(page);
-  await debugCall(page, "debugSpawnPuddle", 225, 360, 66);
+  await debugCall(page, "debugSpawnPuddle", 250, 360, 66);
   await advance(page, 0.6);
   const melted = await engineState(page);
   await shot(page, "14_puddle.png");
@@ -706,8 +736,8 @@ try {
   logStep("Fin de ronda, recompensas persistentes y tienda");
   await debugCall(page, "debugClearHazards");
   await debugCall(page, "debugClearObjects");
-  await debugCall(page, "debugTeleport", 225, 360);
-  await debugCall(page, "debugSetMass", 80); // nivel 3
+  await debugCall(page, "debugTeleport", 250, 360);
+  await debugCall(page, "debugSetMass", 200); // nivel 3
   await debugCall(page, "debugSetInvuln", 0);
   await advance(page, 0.25);
   const endBefore = await engineState(page);

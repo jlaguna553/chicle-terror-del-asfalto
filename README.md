@@ -3,7 +3,8 @@
 Juego arcade **mobile-first** e instalable como **PWA**: controlas a un chicle rosa gigante y pegajoso que vive en una banqueta agrietada. Estira sus tentáculos con un dedo, absorbe objetos de su nivel o menores y sobrevive a tenis gigantes, espátulas de limpieza y charcos de agua caliente.
 
 **Pruébalo en vivo:** https://chicle-terror-del-asfalto.vercel.app  
-**Código en GitHub:** https://github.com/jlaguna553/chicle-terror-del-asfalto
+**Código en GitHub:** https://github.com/jlaguna553/chicle-terror-del-asfalto  
+**Análisis de progresión:** [docs/progresion.md](docs/progresion.md) — comparativa con Katamari Damacy, Hole.io, Tasty Planet y Agar.io
 
 ![Menú principal](public/screenshots/menu-mobile.png)
 
@@ -50,19 +51,23 @@ El service worker solo se registra en producción (`next start` o Vercel). En de
 | Nivel | Masa mínima | Nombre | Qué puedes absorber |
 | --- | ---: | --- | --- |
 | 1 | 12 | CHICLE | Pelusas, hormigas, colillas |
-| 2 | 28 | PEGAJOSO | + monedas, corcholatas, llaves |
-| 3 | 70 | MONSTRUO | + papas fritas, zapatos pequeños, teléfonos |
-| 4 | 140 | TITÁN | + patinetas y palomas |
+| 2 | 56 | PEGAJOSO | + monedas, corcholatas, llaves |
+| 3 | 150 | MONSTRUO | + papas fritas, zapatos pequeños, teléfonos |
+| 4 | 330 | TITÁN | + patinetas y palomas |
 
 Los objetos que aún son demasiado grandes muestran un **candadito** y no se pueden absorber. Al absorber, el objeto queda pegado al cuerpo del chicle y gira con él (hasta 14 piezas visibles; el contador de absorciones sigue sumando). Los objetos raros (nivel 3 y 4) disparan `navigator.vibrate(15)` en Android.
+
+### Progresión y ritmo
+
+La masa por objeto es 3 / 6 / 10 / 16 y los puntos 30 / 60 / 100 / 160. El chicle crece de forma **acotada**: su radio visual pasa de 28.5 a 45 px lógicos como máximo, aunque siga absorbiendo masa, y el lienzo lógico mide 500 unidades (antes 450) para que la banqueta se sienta más amplia. Así el nivel 4 es una meta de final de ronda y no algo que ocurra a los 5 segundos. El análisis completo con referencias (Katamari, Hole.io, Tasty Planet, Agar.io) y mediciones del bot está en [docs/progresion.md](docs/progresion.md).
 
 ### Peligros
 
 - **Tenis gigantes**: aparece un aro rojo con cuenta regresiva 1.5 s antes de la pisada.
-  - Si eres nivel 1–2 y no haces nada: pierdes 28 % de masa, quedas con squash y 1.6 s de invulnerabilidad.
+  - Si eres nivel 1–2 y no haces nada: pierdes 24 % de masa, quedas con squash y 1.6 s de invulnerabilidad.
   - Si tocas **ESTIRAR** dentro del aro (o eres nivel 3+), te pegas a la suela: bono de puntos, salto elástico e invulnerabilidad breve. Si el dash nace dentro del aviso, el aro se vuelve dorado y el enganche es más permisivo.
-- **Espátula de limpieza**: barre en línea recta (horizontal o vertical) tras una franja de aviso; si te alcanza pierdes 12 % de masa y te empuja.
-- **Charco de agua caliente**: derrite masa de forma continua mientras permaneces dentro (`7.5 / s`, reducido por Resistencia al calor). No hace daño mientras se forma o se evapora.
+- **Espátula de limpieza**: barre en línea recta (horizontal o vertical) tras una franja de aviso; si te alcanza pierdes 10 % de masa y te empuja.
+- **Charco de agua caliente**: derrite masa de forma continua mientras permaneces dentro (`6.5 / s`, reducido por Resistencia al calor). No hace daño mientras se forma o se evapora.
 
 ### Física y sensaciones
 
@@ -128,6 +133,8 @@ src/
     storage.ts          localStorage versionado, compras y recompensas
     config.ts           Constantes, niveles, pesos de spawn, mejoras
     types.ts            Contratos compartidos UI/motor
+docs/
+  progresion.md        Investigaci?n de ritmo y comparativa con juegos similares
 public/
   manifest.json         Manifest PWA
   sw.js                 Service worker (app shell + runtime cache + offline)
@@ -135,7 +142,7 @@ public/
   screenshots/          Capturas para el prompt de instalación
 scripts/
   gen-icons.mjs         Genera iconos desde SVG con Chrome headless
-  qa.mjs                QA E2E con Playwright (71 checks)
+  qa.mjs                QA E2E con Playwright (74 checks)
 ```
 
 ### Fases de construcción
@@ -185,11 +192,11 @@ npm run test:qa                # terminal 2
 
 `scripts/qa.mjs` usa Chrome instalado + `playwright-core` y recorre el flujo real en:
 
-- **390×844 móvil** (DPR 2, táctil): menú, PWA, Cómo jugar, instalación, tienda vacía, partida con bot de arrastre real, pausa, sonido, joystick, dash, tenis (aviso, aplastado, engarche con dash y automático en nivel 3), espátula, charco, fin de ronda, recompensa, compra, recarga y persistencia, offline con service worker.
+- **390×844 móvil** (DPR 2, táctil): menú, PWA, Cómo jugar, instalación, tienda vacía, partida con bot de arrastre real, l?nea de tiempo de niveles (ritmo pausado), pausa, sonido, joystick, dash, tenis (aviso, aplastado, engarche con dash y automático en nivel 3), espátula, charco, fin de ronda, recompensa, compra, recarga y persistencia, offline con service worker.
 - **1366×850 escritorio**: marco 9:16 centrado, partida, pistas de teclado.
 - **375×667 móvil pequeño**: ajuste del menú, partida, resultados, tienda y scroll táctil del modal Cómo jugar.
 
-Resultado de la última ejecución local: **71/71 checks OK**. La misma suite se corrió contra producción en https://chicle-terror-del-asfalto.vercel.app con **71/71 checks OK** (PWA, service worker y modo offline incluidos). `qa/` está ignorado en git y no forma parte del repositorio.
+Resultado de la última ejecución local: **74/74 checks OK**. La misma suite se corrió contra producción en https://chicle-terror-del-asfalto.vercel.app con **74/74 checks OK** (PWA, service worker, modo offline y progresión pausada incluidos). `qa/` está ignorado en git y no forma parte del repositorio.
 
 ### Modo QA (`?debug=1`)
 

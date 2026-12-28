@@ -8,7 +8,11 @@ import type {
   Upgrades,
 } from "./types";
 
-export const WORLD_WIDTH = 450;
+/**
+ * Lienzo lógico más amplio: aleja un poco la "cámara" para que el chicle y los
+ * peligros ocupen menos proporción de la pantalla y haya más espacio para esquivar.
+ */
+export const WORLD_WIDTH = 500;
 export const ROUND_DURATION = 75;
 export const START_MASS = 12;
 export const STEP = 1 / 60;
@@ -16,9 +20,17 @@ export const MAX_PARTICLES = 320;
 export const MAX_ATTACHED_VISUAL = 14;
 export const HUD_INTERVAL = 0.08;
 
-/** Masa mínima necesaria para cada nivel (1 a 4). */
-export const LEVEL_THRESHOLDS = [0, 28, 70, 140] as const;
+/**
+ * Masa mínima para cada nivel (1 a 4). La curva es creciente: cada nivel exige
+ * bastante más masa que el anterior. Inspirada en la progresión por escalones
+ * de Katamari Damacy, Hole.io y Tasty Planet, comprimida a una ronda de 75 s.
+ */
+export const LEVEL_THRESHOLDS = [0, 56, 150, 330] as const;
 export const LEVEL_NAMES = ["CHICLE", "PEGAJOSO", "MONSTRUO", "TITÁN"] as const;
+
+/** Pérdidas de masa por golpe, suavizadas para una progresión más pausada. */
+export const CRUSH_MASS_LOSS = 0.24;
+export const SPATULA_MASS_LOSS = 0.1;
 
 export const COLORS = {
   ink: "#42242c",
@@ -102,14 +114,19 @@ export const UPGRADE_ORDER: UpgradeKey[] = [
   "value",
 ];
 
+/**
+ * Objetos de la banqueta. La masa y los puntos crecen ~3.3× por nivel, mientras
+ * que los umbrales del chicle crecen aún más: cada nivel se siente como un
+ * pequeño salto de escala y no como una avalancha instantánea.
+ */
 export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
   pelusa: {
     type: "pelusa",
     level: 1,
     label: "Pelusa",
     radius: 11,
-    mass: 6,
-    points: 60,
+    mass: 3,
+    points: 30,
     rare: false,
     colors: ["#b9b6b0", "#dedbd3", "#777572"],
   },
@@ -118,8 +135,8 @@ export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
     level: 1,
     label: "Hormiga",
     radius: 10,
-    mass: 6,
-    points: 60,
+    mass: 3,
+    points: 30,
     rare: false,
     colors: ["#5a3024", "#8b4f36"],
   },
@@ -128,8 +145,8 @@ export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
     level: 1,
     label: "Colilla",
     radius: 11,
-    mass: 6,
-    points: 60,
+    mass: 3,
+    points: 30,
     rare: false,
     colors: ["#f2e2c4", "#e7953d"],
   },
@@ -138,8 +155,8 @@ export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
     level: 2,
     label: "Moneda",
     radius: 13,
-    mass: 11,
-    points: 110,
+    mass: 6,
+    points: 60,
     rare: false,
     colors: ["#ffd35a", "#e89a24"],
   },
@@ -148,8 +165,8 @@ export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
     level: 2,
     label: "Corcholata",
     radius: 13,
-    mass: 11,
-    points: 110,
+    mass: 6,
+    points: 60,
     rare: false,
     colors: ["#52b9ab", "#f0a13c", "#9a66cc"],
   },
@@ -158,8 +175,8 @@ export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
     level: 2,
     label: "Llave",
     radius: 14,
-    mass: 12,
-    points: 120,
+    mass: 6,
+    points: 60,
     rare: false,
     colors: ["#d9a04a", "#f5cf7e"],
   },
@@ -168,8 +185,8 @@ export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
     level: 3,
     label: "Papas fritas",
     radius: 20,
-    mass: 18,
-    points: 180,
+    mass: 10,
+    points: 100,
     rare: true,
     colors: ["#ef5546", "#ffd458"],
   },
@@ -178,8 +195,8 @@ export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
     level: 3,
     label: "Zapato pequeño",
     radius: 19,
-    mass: 17,
-    points: 170,
+    mass: 10,
+    points: 100,
     rare: true,
     colors: ["#e95545", "#f6ead2"],
   },
@@ -188,8 +205,8 @@ export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
     level: 3,
     label: "Teléfono",
     radius: 19,
-    mass: 18,
-    points: 180,
+    mass: 10,
+    points: 100,
     rare: true,
     colors: ["#5c4c92", "#3b3359", "#75d4cf"],
   },
@@ -198,8 +215,8 @@ export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
     level: 4,
     label: "Patineta",
     radius: 31,
-    mass: 28,
-    points: 280,
+    mass: 16,
+    points: 160,
     rare: true,
     colors: ["#f5a53c", "#3d3b47", "#fff1d2"],
   },
@@ -208,8 +225,8 @@ export const OBJECT_DEFS: Record<ObjectType, ObjectDefinition> = {
     level: 4,
     label: "Paloma",
     radius: 27,
-    mass: 26,
-    points: 260,
+    mass: 16,
+    points: 160,
     rare: true,
     colors: ["#8e9fb4", "#6c7b92", "#7fc5ad"],
   },
@@ -229,13 +246,36 @@ export const ELIGIBLE_LEVEL_WEIGHTS: Record<
 > = {
   1: { 1: 1 },
   2: { 1: 0.42, 2: 0.58 },
-  3: { 1: 0.24, 2: 0.36, 3: 0.4 },
-  4: { 1: 0.16, 2: 0.26, 3: 0.3, 4: 0.28 },
+  3: { 1: 0.22, 2: 0.35, 3: 0.43 },
+  4: { 1: 0.15, 2: 0.24, 3: 0.31, 4: 0.3 },
 };
 
-/** Radio visual y de colisión del chicle según su masa. */
+/**
+ * Radio visual/de colisión del chicle. Crece de forma acotada (28.5 → 45 px
+ * lógicos) para que nunca tape la banqueta ni convierta los peligros en
+ * inevitables, aunque sigas absorbiendo masa.
+ */
+const RADIUS_ANCHORS: ReadonlyArray<readonly [number, number]> = [
+  [START_MASS, 28.5],
+  [56, 32],
+  [150, 36],
+  [330, 40.5],
+  [700, 45],
+];
+
 export function playerRadius(mass: number): number {
-  return 22 + 3.6 * Math.sqrt(Math.max(0, mass - 6));
+  if (mass <= RADIUS_ANCHORS[0][0]) return RADIUS_ANCHORS[0][1];
+  for (let i = 1; i < RADIUS_ANCHORS.length; i += 1) {
+    const [m0, r0] = RADIUS_ANCHORS[i - 1];
+    const [m1, r1] = RADIUS_ANCHORS[i];
+    if (mass <= m1) {
+      const t = (mass - m0) / (m1 - m0);
+      // Suavizado para que el crecimiento se sienta orgánico y no a saltos.
+      const eased = t * t * (3 - 2 * t);
+      return r0 + (r1 - r0) * eased;
+    }
+  }
+  return RADIUS_ANCHORS[RADIUS_ANCHORS.length - 1][1];
 }
 
 export function levelForMass(mass: number): ObjectLevel {
@@ -251,7 +291,8 @@ export function levelName(level: number): string {
 
 export function levelProgress(mass: number): number {
   if (mass >= LEVEL_THRESHOLDS[3]) {
-    return Math.max(0, Math.min(1, (mass - LEVEL_THRESHOLDS[3]) / 160));
+    // En nivel 4 la barra sigue llenándose como "maestría" hasta 600 de masa.
+    return Math.max(0, Math.min(1, (mass - LEVEL_THRESHOLDS[3]) / 270));
   }
   const level = Math.min(3, levelForMass(mass));
   const low = LEVEL_THRESHOLDS[level - 1];
@@ -271,9 +312,10 @@ export function getPlayerStats(upgrades: Upgrades): PlayerStats {
   const h = upgrades.heatResistance;
   const v = upgrades.value;
   return {
-    maxSpeed: 205 + 24 * s,
+    // +20 px/s respecto a la versión anterior para compensar el lienzo más amplio.
+    maxSpeed: 225 + 24 * s,
     absorbReach: 10 + 6.5 * e,
-    meltRate: 7.5 * (1 - 0.14 * h),
+    meltRate: 6.5 * (1 - 0.14 * h),
     valueMultiplier: 1 + 0.2 * v,
     dashCooldown: 4.2 - 0.15 * s,
     tentacleBonus: 5 * e,
@@ -287,7 +329,7 @@ export function upgradeEffectLabel(key: UpgradeKey, level: number): string {
     case "speed":
       return `+${24 * level} px/s`;
     case "heatResistance":
-      return `${Math.round((1 - (1 - 0.14 * level)) * 100)}% menos quemadura`;
+      return `${Math.round(14 * level)}% menos quemadura`;
     case "value":
       return `×${(1 + 0.2 * level).toFixed(1)} puntos y pego`;
   }
