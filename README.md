@@ -158,7 +158,7 @@ scripts/
 
 ## Despliegue en Vercel
 
-No hace falta configurar nada: Vercel detecta Next.js, ejecuta `npm run build` y sirve la app. Este proyecto ya está desplegado en producción en https://chicle-terror-del-asfalto.vercel.app (proyecto `chicle-terror-del-asfalto`, equipo `felix-app`).
+No hace falta configurar nada: Vercel detecta Next.js, ejecuta `npm run build` y sirve la app. Este proyecto ya está desplegado en producción en https://chicle-terror-del-asfalto.vercel.app (proyecto `chicle-terror-del-asfalto`, equipo `felix-app`) y conectado al repositorio de GitHub: cada push a `main` despliega automáticamente.
 
 Opción CLI:
 
