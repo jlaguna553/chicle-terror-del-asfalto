@@ -95,14 +95,15 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
       const wrap = wrapRef.current;
       if (!canvas || !wrap) return;
 
+      const debug =
+        typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).has("debug");
       let engine: ChicleEngine;
       try {
         engine = new ChicleEngine({
           canvas,
           upgrades: upgradesRef.current,
-          debug:
-            typeof window !== "undefined" &&
-            new URLSearchParams(window.location.search).has("debug"),
+          debug,
           onHud: (hud) => onHudRef.current(hud),
           onRoundEnd: (result) => onRoundEndRef.current(result),
         });
@@ -115,7 +116,7 @@ export const GameCanvas = forwardRef<GameCanvasHandle, GameCanvasProps>(
         return;
       }
       engineRef.current = engine;
-      window.__chicleEngine = engine;
+      if (debug) window.__chicleEngine = engine;
 
       const resize = () => {
         const rect = wrap.getBoundingClientRect();

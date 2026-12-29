@@ -187,6 +187,13 @@ export class Renderer {
     ctx.clearRect(0, 0, this.pixelW, this.pixelH);
     ctx.setTransform(this.scale, 0, 0, this.scale, 0, 0);
     ctx.save();
+    if (state.cameraZoom > 1.001) {
+      const cx = lerp(this.worldW / 2, state.player.x, 0.35);
+      const cy = lerp(this.worldH / 2, state.player.y, 0.35);
+      ctx.translate(cx, cy);
+      ctx.scale(state.cameraZoom, state.cameraZoom);
+      ctx.translate(-cx, -cy);
+    }
     if (state.shake > 0.05) ctx.translate(state.shakeX, state.shakeY);
 
     if (this.background) {
@@ -194,15 +201,20 @@ export class Renderer {
     }
 
     this.drawMotes(ctx, state);
+    this.drawTrails(ctx, state);
     this.drawGroundHazards(ctx, state);
     this.drawPuddles(ctx, state);
+    this.drawPowerUps(ctx, state);
+    this.drawSuctionStrands(ctx, state);
     this.drawObjects(ctx, state);
     this.drawSpatulas(ctx, state);
     this.drawSneakers(ctx, state, "pre");
+    this.drawAfterimages(ctx, state);
     this.drawPlayer(ctx, state);
     this.drawSneakers(ctx, state, "post");
     this.drawParticles(ctx, state);
     this.drawOverlays(ctx, state);
+    this.drawBanner(ctx, state);
 
     ctx.restore();
   }
@@ -843,6 +855,185 @@ export class Renderer {
   }
 
   /* ------------------------------------------------------------------ */
+  /*               Huellas pegajosas, power-ups y succión                */
+  /* ------------------------------------------------------------------ */
+
+  private drawTrails(ctx: CanvasRenderingContext2D, state: GameState): void {
+    if (state.trails.length === 0) return;
+    ctx.save();
+    for (const mark of state.trails) {
+      const t = clamp(mark.life / mark.maxLife, 0, 1);
+      ctx.globalAlpha = t * t * 0.85;
+      fillEllipse(ctx, mark.x, mark.y, mark.r * (0.7 + 0.3 * t), mark.r * 0.62 * (0.7 + 0.3 * t), mark.color);
+      fillEllipse(
+        ctx,
+        mark.x - mark.r * 0.22,
+        mark.y - mark.r * 0.16,
+        mark.r * 0.26,
+        mark.r * 0.14,
+        "rgba(255,255,255,0.32)",
+      );
+    }
+    ctx.restore();
+  }
+
+  private drawPowerUps(ctx: CanvasRenderingContext2D, state: GameState): void {
+    if (state.powerups.length === 0) return;
+    const time = state.time;
+    for (const pu of state.powerups) {
+      const spawn = clamp(pu.age / 0.32, 0, 1);
+      const scale = spawn < 1 ? Math.max(0.1, easeOutBack(spawn)) : 1;
+      const remaining = pu.life - pu.age;
+      const alpha =
+        remaining < 2
+          ? clamp(remaining / 2, 0, 1) * (0.55 + 0.45 * Math.abs(Math.sin(time * 16)))
+          : 1;
+      if (alpha <= 0.02) continue;
+
+      const bob = Math.sin(time * 4.2 + pu.bobPhase) * 3.5;
+      const y = pu.y + bob;
+      const pulse = 0.5 + 0.5 * Math.sin(time * 7 + pu.bobPhase);
+      const accent =
+        pu.kind === "menta" ? "#4ae6db" : pu.kind === "iman" ? "#ffd24d" : "#ff68a8";
+      const light =
+        pu.kind === "menta" ? "#c8fffb" : pu.kind === "iman" ? "#fff4be" : "#ffd6e8";
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Halo pulsante
+      const halo = ctx.createRadialGradient(pu.x, y, 4, pu.x, y, pu.r * 1.9 + pulse * 4);
+      halo.addColorStop(0, `${accent}66`);
+      halo.addColorStop(1, `${accent}00`);
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(pu.x, y, pu.r * 1.9 + pulse * 4, 0, TAU);
+      ctx.fill();
+
+      // Anillo giratorio
+      ctx.save();
+      ctx.translate(pu.x, y);
+      ctx.rotate(time * 1.8);
+      ctx.strokeStyle = light;
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, pu.r + 5 + pulse * 2, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+
+      // Sombra
+      fillEllipse(ctx, pu.x + 2, pu.y + pu.r * 0.82, pu.r * 0.78 * scale, pu.r * 0.28 * scale, "rgba(38,24,18,0.22)");
+
+      // Medallón
+      ctx.save();
+      ctx.translate(pu.x, y);
+      ctx.scale(scale, scale);
+      ctx.beginPath();
+      ctx.arc(0, 0, pu.r, 0, TAU);
+      const grad = ctx.createRadialGradient(-5, -6, 2, 0, 0, pu.r);
+      grad.addColorStop(0, light);
+      grad.addColorStop(0.55, accent);
+      grad.addColorStop(1, "#42242c");
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+
+      // Glifo interior
+      ctx.fillStyle = "#fffaf0";
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2;
+      if (pu.kind === "menta") {
+        // Cristal helado / hoja menta
+        starPath(ctx, 0, 0, 10.5, 4.4, 6);
+        ctx.fill();
+        ctx.stroke();
+      } else if (pu.kind === "iman") {
+        // Herradura de imán
+        ctx.beginPath();
+        ctx.arc(0, -1, 7.5, Math.PI, 0, false);
+        ctx.lineTo(7.5, 7);
+        ctx.lineTo(3.5, 7);
+        ctx.lineTo(3.5, -1);
+        ctx.arc(0, -1, 3.5, 0, Math.PI, true);
+        ctx.lineTo(-3.5, 7);
+        ctx.lineTo(-7.5, 7);
+        ctx.closePath();
+        ctx.fillStyle = "#ef4b45";
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // Burbuja bomba brillante
+        ctx.beginPath();
+        ctx.arc(0, 0, 9.5, 0, TAU);
+        ctx.fillStyle = "#ffb8d8";
+        ctx.fill();
+        ctx.stroke();
+        fillEllipse(ctx, -3, -3.5, 3.2, 2, "rgba(255,255,255,0.85)", -0.5);
+      }
+      ctx.restore();
+
+      // Chispas orbitando
+      this.drawSparkle(
+        ctx,
+        pu.x + Math.cos(time * 3.2 + pu.bobPhase) * (pu.r + 7),
+        y + Math.sin(time * 3.2 + pu.bobPhase) * (pu.r + 7),
+        4.2,
+        light,
+        0.92,
+      );
+      ctx.restore();
+    }
+  }
+
+  private drawSuctionStrands(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const p = state.player;
+    for (const obj of state.objects) {
+      if (!obj.pulling || obj.dead) continue;
+      const dx = obj.x - p.x;
+      const dy = obj.y - p.y;
+      const midX = (p.x + obj.x) * 0.5 + Math.sin(state.time * 24 + obj.id) * 4;
+      const midY = (p.y + obj.y) * 0.5 + Math.cos(state.time * 24 + obj.id) * 4;
+      const thickness = lerp(8.5, 4.5, clamp(obj.pullProgress, 0, 1));
+      ctx.save();
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.quadraticCurveTo(midX, midY, obj.x, obj.y);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = thickness + 4.2;
+      ctx.stroke();
+      ctx.strokeStyle = state.feverTimer > 0 ? "#ffd45c" : "#ff7eb2";
+      ctx.lineWidth = thickness;
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,255,255,0.55)";
+      ctx.lineWidth = Math.max(1.5, thickness * 0.28);
+      ctx.stroke();
+      ctx.restore();
+      void dx;
+      void dy;
+    }
+  }
+
+  private drawAfterimages(ctx: CanvasRenderingContext2D, state: GameState): void {
+    if (state.afterimages.length === 0) return;
+    for (const ghost of state.afterimages) {
+      const t = clamp(ghost.life / ghost.maxLife, 0, 1);
+      ctx.save();
+      ctx.globalAlpha = t * 0.34;
+      ctx.translate(ghost.x, ghost.y);
+      ctx.rotate(ghost.stretchAngle);
+      ctx.scale(ghost.stretchX, ghost.stretchY);
+      ctx.beginPath();
+      ctx.arc(0, 0, ghost.r * (0.86 + 0.14 * t), 0, TAU);
+      ctx.fillStyle = ghost.color;
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
   /*                       Objetos absorbibles                           */
   /* ------------------------------------------------------------------ */
 
@@ -852,10 +1043,13 @@ export class Renderer {
 
     for (const obj of state.objects) {
       const spawn = clamp(obj.spawnAge / 0.34, 0, 1);
-      const scale = spawn < 1 ? Math.max(0.05, easeOutBack(spawn)) : 1;
+      let scale = spawn < 1 ? Math.max(0.05, easeOutBack(spawn)) : 1;
+      if (obj.pulling) {
+        scale *= clamp(1 - obj.pullProgress * 0.58, 0.35, 1.15);
+      }
       const remaining = obj.life - obj.age;
       let alpha = 1;
-      if (remaining < 1.8) {
+      if (remaining < 1.8 && !obj.pulling) {
         alpha = clamp(remaining / 1.8, 0, 1);
         if (remaining < 0.7) {
           alpha *= 0.55 + 0.45 * Math.abs(Math.sin(state.time * 18 + obj.bobPhase));
@@ -863,13 +1057,14 @@ export class Renderer {
       }
       if (alpha <= 0.01) continue;
 
-      const bob =
-        Math.sin(state.time * 2.1 + obj.bobPhase) * 1.5 +
-        (obj.type === "paloma" ? Math.sin(state.time * 4.3 + obj.bobPhase) * 1.0 : 0);
+      const bob = obj.pulling
+        ? 0
+        : Math.sin(state.time * 2.1 + obj.bobPhase) * 1.5 +
+          (obj.type === "paloma" ? Math.sin(state.time * 4.3 + obj.bobPhase) * 1.0 : 0);
       const dy = obj.y + bob;
 
       // Aro de "puedo comerlo" cuando ya está al alcance
-      if (obj.level <= p.level && obj.spawnAge > 0.22 && remaining > 1.8) {
+      if (!obj.pulling && obj.level <= p.level && obj.spawnAge > 0.22 && remaining > 1.8) {
         const dist = Math.hypot(obj.x - p.x, dy - p.y);
         if (dist < nearRange + obj.r) {
           const ringPulse = 0.5 + 0.5 * Math.sin(state.time * 6 + obj.bobPhase);
@@ -901,14 +1096,16 @@ export class Renderer {
       }
 
       // sombra
-      fillEllipse(
-        ctx,
-        obj.x + 2.2,
-        obj.y + obj.r * 0.72,
-        obj.r * 0.82 * scale,
-        obj.r * 0.33 * scale,
-        `rgba(36,25,20,${0.17 * alpha})`,
-      );
+      if (!obj.pulling) {
+        fillEllipse(
+          ctx,
+          obj.x + 2.2,
+          obj.y + obj.r * 0.72,
+          obj.r * 0.82 * scale,
+          obj.r * 0.33 * scale,
+          `rgba(36,25,20,${0.17 * alpha})`,
+        );
+      }
 
       ctx.save();
       ctx.globalAlpha *= alpha;
@@ -1079,10 +1276,63 @@ export class Renderer {
       ctx.globalAlpha = Math.sin(t * 42) > -0.2 ? 1 : 0.68;
     }
 
+    // Auras de estados activos (Frenesí, Menta Helada, Imán de Azúcar)
+    if (state.feverTimer > 0) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 14);
+      const auraR = p.r * (1.42 + 0.16 * pulse);
+      ctx.save();
+      const grad = ctx.createRadialGradient(p.x, p.y, p.r * 0.55, p.x, p.y, auraR);
+      grad.addColorStop(0, "rgba(255,226,122,0.08)");
+      grad.addColorStop(0.65, "rgba(255,114,169,0.28)");
+      grad.addColorStop(1, "rgba(255,226,122,0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, auraR, 0, TAU);
+      ctx.fill();
+
+      ctx.strokeStyle = "#ffe27a";
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([11, 7]);
+      ctx.lineDashOffset = -t * 90;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * 1.18 + pulse * 4, 0, TAU);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    if (state.mintTimer > 0) {
+      const pulse = 0.5 + 0.5 * Math.sin(t * 9);
+      ctx.save();
+      ctx.strokeStyle = "rgba(124,243,234,0.88)";
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * 1.16 + pulse * 3, 0, TAU);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(124,243,234,0.12)";
+      ctx.fill();
+      ctx.restore();
+    }
+
+    if (state.magnetTimer > 0) {
+      ctx.save();
+      for (let i = 0; i < 2; i += 1) {
+        const phase = (t * 1.5 + i * 0.5) % 1;
+        const waveR = lerp(p.r * 2.5, p.r * 0.95, phase);
+        ctx.globalAlpha = (1 - phase) * 0.42;
+        ctx.strokeStyle = "#ffe27a";
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([8, 9]);
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, waveR, 0, TAU);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Aura de dash
     if (p.dashTime > 0) {
       ctx.save();
-      ctx.globalAlpha *= 0.55;
+      ctx.globalAlpha *= 0.65;
       ctx.strokeStyle = "#ffe8f2";
       ctx.lineWidth = 4;
       ctx.setLineDash([9, 8]);
@@ -1366,6 +1616,16 @@ export class Renderer {
         ctx.strokeStyle = INK;
         ctx.lineWidth = line;
         ctx.stroke();
+      } else if (expr === "fever") {
+        const starR = eyeH * (1.05 + 0.12 * Math.sin(time * 16 + side));
+        ctx.rotate(Math.sin(time * 8 + side) * 0.16);
+        starPath(ctx, 0, 0, starR, starR * 0.44, 5);
+        ctx.fillStyle = "#ffe27a";
+        ctx.fill();
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = line * 0.85;
+        ctx.stroke();
+        fillEllipse(ctx, -starR * 0.18, -starR * 0.18, starR * 0.16, starR * 0.16, "#ffffff");
       } else {
         const h = eyeH * (blink ? 0.13 : 1);
         ctx.beginPath();
@@ -1448,9 +1708,9 @@ export class Renderer {
     // boca
     const mouthY = r * 0.27;
     const mw = r * 0.21;
-    if (expr === "happy" || expr === "latched" || expr === "dash") {
-      const big = expr === "dash" ? 1.08 : 1.2;
-      this.drawOpenMouth(ctx, 0, mouthY, mw * big, r * (expr === "dash" ? 0.23 : 0.2), line, r);
+    if (expr === "happy" || expr === "latched" || expr === "dash" || expr === "fever") {
+      const big = expr === "fever" ? 1.32 : expr === "dash" ? 1.08 : 1.2;
+      this.drawOpenMouth(ctx, 0, mouthY, mw * big, r * (expr === "dash" || expr === "fever" ? 0.24 : 0.2), line, r);
     } else if (expr === "scared") {
       ctx.beginPath();
       ctx.ellipse(0, mouthY, r * 0.088, r * 0.115, 0, 0, TAU);
@@ -1727,11 +1987,62 @@ export class Renderer {
       ctx.fillStyle = g;
       ctx.fillRect(0, h * 0.35, w, h * 0.65);
     }
+    if (state.feverTimer > 0 || state.feverFlash > 0.02) {
+      const pulse = 0.55 + 0.45 * Math.sin(state.time * 10);
+      const strength = Math.max(state.feverFlash * 0.5, state.feverTimer > 0 ? 0.18 + 0.1 * pulse : 0);
+      const g = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.34, w / 2, h / 2, Math.max(w, h) * 0.72);
+      g.addColorStop(0, "rgba(255,212,92,0)");
+      g.addColorStop(0.75, `rgba(255,114,169,${0.12 * strength})`);
+      g.addColorStop(1, `rgba(255,212,92,${0.42 * strength})`);
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    }
     // Marco interior de la banqueta
-    ctx.strokeStyle = "rgba(255,246,226,0.2)";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle =
+      state.feverTimer > 0
+        ? "rgba(255,226,122,0.52)"
+        : state.rushHour
+          ? "rgba(255,140,90,0.42)"
+          : "rgba(255,246,226,0.2)";
+    ctx.lineWidth = state.feverTimer > 0 ? 3.5 : 2;
     roundRectPath(ctx, 7, 7, w - 14, h - 14, 24);
     ctx.stroke();
+  }
+
+  private drawBanner(ctx: CanvasRenderingContext2D, state: GameState): void {
+    const b = state.banner;
+    if (!b || b.life <= 0) return;
+    const age = b.maxLife - b.life;
+    const inT = clamp(age / 0.22, 0, 1);
+    const outT = clamp(b.life / 0.26, 0, 1);
+    const scale = inT < 1 ? easeOutBack(inT) : 1 + (1 - outT) * 0.08;
+    const alpha = Math.min(1, inT * 1.4, outT);
+    const cx = this.worldW / 2;
+    const cy = state.field.top + Math.min(92, state.field.height * 0.16);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+
+    ctx.font = `700 30px "Titan One", "Fredoka Variable", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 7.5;
+    ctx.strokeText(b.text, 0, -6);
+    ctx.fillStyle = b.color;
+    ctx.fillText(b.text, 0, -6);
+
+    if (b.subtext) {
+      ctx.font = `800 13px "Nunito Variable", "Fredoka Variable", sans-serif`;
+      ctx.lineWidth = 4.5;
+      ctx.strokeText(b.subtext, 0, 20);
+      ctx.fillStyle = "#fff7e8";
+      ctx.fillText(b.subtext, 0, 20);
+    }
+    ctx.restore();
   }
 }
 

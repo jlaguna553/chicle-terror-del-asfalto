@@ -3,6 +3,7 @@ import type {
   ObjectLevel,
   ObjectType,
   PlayerStats,
+  PowerUpKind,
   RoundEndReason,
 } from "./types";
 
@@ -57,7 +58,8 @@ export type PlayerExpression =
   | "hurt"
   | "hot"
   | "latched"
-  | "scared";
+  | "scared"
+  | "fever";
 
 export interface LatchState {
   shoe: SneakerEntity;
@@ -133,6 +135,53 @@ export interface WorldObject {
   notifyCooldown: number;
   wanderAngle: number;
   wanderTimer: number;
+  /** Succión elástica: cuando > 0 el objeto es jalado por un hilo de chicle. */
+  pulling: boolean;
+  pullProgress: number;
+  pullDuration: number;
+  pullStartX: number;
+  pullStartY: number;
+}
+
+export interface PowerUpEntity {
+  id: number;
+  kind: PowerUpKind;
+  x: number;
+  y: number;
+  r: number;
+  age: number;
+  life: number;
+  bobPhase: number;
+  dead: boolean;
+}
+
+export interface GumTrailMark {
+  x: number;
+  y: number;
+  r: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface Afterimage {
+  x: number;
+  y: number;
+  r: number;
+  stretchAngle: number;
+  stretchX: number;
+  stretchY: number;
+  life: number;
+  maxLife: number;
+  color: string;
+}
+
+export interface CenterBanner {
+  text: string;
+  subtext: string;
+  color: string;
+  life: number;
+  maxLife: number;
 }
 
 export type SneakerPhase = "warn" | "stomp" | "lift";
@@ -151,6 +200,7 @@ export interface SneakerEntity {
   latched: boolean;
   dashLatch: boolean;
   landed: boolean;
+  nearMissDone: boolean;
   seed: number;
 }
 
@@ -186,6 +236,7 @@ export interface SpatulaEntity {
   thickness: number;
   hitCooldown: number;
   trailTimer: number;
+  nearMissDone: boolean;
   variant: number;
 }
 
@@ -230,10 +281,14 @@ export interface GameState {
   time: number;
   player: PlayerState;
   objects: WorldObject[];
+  powerups: PowerUpEntity[];
   sneakers: SneakerEntity[];
   puddles: PuddleEntity[];
   spatulas: SpatulaEntity[];
   particles: Particle[];
+  trails: GumTrailMark[];
+  afterimages: Afterimage[];
+  banner: CenterBanner | null;
   field: GameField;
   motes: AmbientMote[];
   stats: PlayerStats;
@@ -243,11 +298,17 @@ export interface GameState {
   combo: number;
   comboTimer: number;
   maxCombo: number;
+  feverTimer: number;
+  mintTimer: number;
+  magnetTimer: number;
+  rushHour: boolean;
+  cameraZoom: number;
   shake: number;
   shakeX: number;
   shakeY: number;
   damageFlash: number;
   heatFlash: number;
+  feverFlash: number;
   pointerActive: boolean;
   pointerX: number;
   pointerY: number;
@@ -544,6 +605,31 @@ export function createObject(
     notifyCooldown: 0,
     wanderAngle: rng() * Math.PI * 2,
     wanderTimer: randRange(rng, 1.5, 4),
+    pulling: false,
+    pullProgress: 0,
+    pullDuration: 0.11,
+    pullStartX: clamp(x, 25, WORLD_WIDTH - 25),
+    pullStartY: y,
+  };
+}
+
+export function createPowerUp(
+  id: number,
+  kind: PowerUpKind,
+  x: number,
+  y: number,
+  rng: Rng,
+): PowerUpEntity {
+  return {
+    id,
+    kind,
+    x: clamp(x, 36, WORLD_WIDTH - 36),
+    y,
+    r: 19,
+    age: 0,
+    life: 14.5,
+    bobPhase: rng() * Math.PI * 2,
+    dead: false,
   };
 }
 
@@ -589,6 +675,7 @@ export function createSneaker(
     latched: false,
     dashLatch: false,
     landed: false,
+    nearMissDone: false,
     seed: rng() * 100,
   };
 }
@@ -646,6 +733,7 @@ export function createSpatula(
     thickness: 42,
     hitCooldown: 0,
     trailTimer: 0,
+    nearMissDone: false,
     variant: Math.floor(rng() * 2),
   };
 }

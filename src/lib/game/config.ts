@@ -16,9 +16,13 @@ export const WORLD_WIDTH = 500;
 export const ROUND_DURATION = 75;
 export const START_MASS = 12;
 export const STEP = 1 / 60;
-export const MAX_PARTICLES = 320;
+export const MAX_PARTICLES = 360;
 export const MAX_ATTACHED_VISUAL = 14;
 export const HUD_INTERVAL = 0.08;
+export const COMBO_WINDOW = 3.0;
+export const FEVER_COMBO_STEP = 8;
+export const FEVER_DURATION = 6.5;
+export const RUSH_HOUR_TIME = 15;
 
 /**
  * Masa mínima para cada nivel (1 a 4). La curva es creciente: cada nivel exige
@@ -317,7 +321,7 @@ export function getPlayerStats(upgrades: Upgrades): PlayerStats {
     absorbReach: 10 + 6.5 * e,
     meltRate: 6.5 * (1 - 0.14 * h),
     valueMultiplier: 1 + 0.2 * v,
-    dashCooldown: 4.2 - 0.15 * s,
+    dashCooldown: 3.2 - 0.18 * s,
     tentacleBonus: 5 * e,
   };
 }

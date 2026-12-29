@@ -67,6 +67,8 @@ export interface RoundResult {
   stickyEarned: number;
 }
 
+export type PowerUpKind = "menta" | "iman" | "burbuja";
+
 export interface HudState {
   score: number;
   mass: number;
@@ -78,6 +80,13 @@ export interface HudState {
   stickyEarned: number;
   combo: number;
   comboTimer: number;
+  comboMax: number;
+  feverTimer: number;
+  feverMax: number;
+  activePowerUp: PowerUpKind | null;
+  powerUpTimer: number;
+  powerUpMax: number;
+  rushHour: boolean;
   dashCooldown: number;
   dashCooldownMax: number;
   dashReady: boolean;

@@ -101,6 +101,15 @@ export function Hud({ hud, muted, onToggleMute, onPause, showHint }: HudProps) {
           >
             <BoltIcon size={15} />
             <strong data-testid="hud-combo">×{hud.combo}</strong>
+            <span className="combo-bar" aria-hidden="true">
+              <i
+                style={{
+                  width: `${Math.round(
+                    Math.max(0, Math.min(1, hud.comboTimer / Math.max(0.1, hud.comboMax))) * 100,
+                  )}%`,
+                }}
+              />
+            </span>
           </div>
         ) : null}
         <div className="hud-buttons">
@@ -123,6 +132,46 @@ export function Hud({ hud, muted, onToggleMute, onPause, showHint }: HudProps) {
           </button>
         </div>
       </div>
+
+      {!hud.finished && (hud.feverTimer > 0 || hud.activePowerUp || hud.rushHour) ? (
+        <div className="hud-status-row" role="status">
+          {hud.feverTimer > 0 ? (
+            <div className="status-pill is-fever">
+              <strong>¡FRENESÍ ×2.5!</strong>
+              <span className="status-bar" aria-hidden="true">
+                <i
+                  style={{
+                    width: `${Math.round(
+                      Math.max(0, Math.min(1, hud.feverTimer / Math.max(0.1, hud.feverMax))) * 100,
+                    )}%`,
+                  }}
+                />
+              </span>
+            </div>
+          ) : null}
+          {hud.activePowerUp ? (
+            <div className={`status-pill is-${hud.activePowerUp}`}>
+              <strong>
+                {hud.activePowerUp === "menta" ? "MENTA HELADA" : "IMÁN DE AZÚCAR"}
+              </strong>
+              <span className="status-bar" aria-hidden="true">
+                <i
+                  style={{
+                    width: `${Math.round(
+                      Math.max(0, Math.min(1, hud.powerUpTimer / Math.max(0.1, hud.powerUpMax))) * 100,
+                    )}%`,
+                  }}
+                />
+              </span>
+            </div>
+          ) : null}
+          {hud.rushHour && hud.feverTimer <= 0 ? (
+            <div className="status-pill is-rush">
+              <strong>HORA PICO ×2</strong>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
 
       {hud.inPuddle && !hud.finished ? (
         <div className="heat-warning" role="status">

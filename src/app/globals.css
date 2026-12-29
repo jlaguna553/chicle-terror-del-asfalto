@@ -2925,3 +2925,90 @@ p {
     scroll-behavior: auto !important;
   }
 }
+
+/* -------------------------------------------------------------------------- */
+/*                  Barra de combo y estados activos (Frenesí / Power-ups)    */
+/* -------------------------------------------------------------------------- */
+
+.combo-chip {
+  position: relative;
+  overflow: hidden;
+  padding-bottom: 3px;
+}
+
+.combo-bar {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  left: 4px;
+  height: 3.5px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: rgba(66, 36, 44, 0.25);
+}
+
+.combo-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ff7eb2, #fff4a3);
+  transition: width 80ms linear;
+}
+
+.hud-status-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  pointer-events: none;
+}
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border: 2px solid var(--color-ink);
+  border-radius: 99px;
+  box-shadow: 0 3px 0 rgba(66, 36, 44, 0.32);
+  color: var(--color-ink);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  animation: chipPop 0.26s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.status-pill.is-fever {
+  background: linear-gradient(90deg, #ffe27a, #ff99c8);
+}
+
+.status-pill.is-menta {
+  background: linear-gradient(90deg, #bdfcf7, #68e8df);
+}
+
+.status-pill.is-iman {
+  background: linear-gradient(90deg, #fff1a8, #ffc84d);
+}
+
+.status-pill.is-rush {
+  background: linear-gradient(90deg, #ff9a5a, #ffd25a);
+}
+
+.status-bar {
+  width: 48px;
+  height: 6px;
+  overflow: hidden;
+  border: 1.5px solid rgba(66, 36, 44, 0.65);
+  border-radius: 99px;
+  background: rgba(66, 36, 44, 0.18);
+}
+
+.status-bar > i {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+  background: #ffffff;
+  transition: width 80ms linear;
+}

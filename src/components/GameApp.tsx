@@ -8,6 +8,8 @@ import {
   useState,
 } from "react";
 import {
+  COMBO_WINDOW,
+  FEVER_DURATION,
   LEVEL_NAMES,
   ROUND_DURATION,
   START_MASS,
@@ -279,6 +281,13 @@ export default function GameApp() {
       stickyEarned: 0,
       combo: 0,
       comboTimer: 0,
+      comboMax: COMBO_WINDOW,
+      feverTimer: 0,
+      feverMax: FEVER_DURATION,
+      activePowerUp: null,
+      powerUpTimer: 0,
+      powerUpMax: 1,
+      rushHour: false,
       dashCooldown: 0,
       dashCooldownMax: getPlayerStats(save.upgrades).dashCooldown,
       dashReady: true,

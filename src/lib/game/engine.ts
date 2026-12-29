@@ -1,13 +1,17 @@
 import { audio } from "./audio";
 import {
+  COMBO_WINDOW,
   CRUSH_MASS_LOSS,
   ELIGIBLE_LEVEL_WEIGHTS,
+  FEVER_COMBO_STEP,
+  FEVER_DURATION,
   HUD_INTERVAL,
   MAX_ATTACHED_VISUAL,
   MAX_PARTICLES,
   OBJECT_DEFS,
   OBJECT_TYPES_BY_LEVEL,
   ROUND_DURATION,
+  RUSH_HOUR_TIME,
   SPATULA_MASS_LOSS,
   START_MASS,
   STEP,
@@ -23,6 +27,7 @@ import {
   createAttachedFromDef,
   createObject,
   createPlayer,
+  createPowerUp,
   createPuddle,
   createSneaker,
   createSpatula,
@@ -43,6 +48,7 @@ import type {
   Particle,
   ParticleKind,
   PlayerState,
+  PowerUpEntity,
   PuddleEntity,
   SneakerEntity,
   SpatulaAxis,
@@ -55,6 +61,7 @@ import type {
   ObjectLevel,
   ObjectType,
   PlayerStats,
+  PowerUpKind,
   RoundEndReason,
   RoundResult,
   Upgrades,
@@ -183,9 +190,12 @@ export class ChicleEngine {
   private nextSneakerAt = 0;
   private nextSpatulaAt = 0;
   private nextPuddleAt = 0;
+  private nextPowerUpAt = 0;
   private sizzleOn = false;
   private dashTrailTimer = 0;
-  private steamAccumulator = 0;
+  private gumTrailTimer = 0;
+  private afterimageTimer = 0;
+  private hitStop = 0;
   private directorEnabled = true;
 
   constructor(options: EngineOptions) {
@@ -232,6 +242,7 @@ export class ChicleEngine {
     this.accumulator = 0;
     this.hudTimer = HUD_INTERVAL;
     this.hudDirty = true;
+    if (!this.paused) audio.startMusic();
     this.rafId = requestAnimationFrame(this.frame);
   }
 
@@ -242,10 +253,16 @@ export class ChicleEngine {
     this.lastTs = 0;
     if (paused) {
       audio.setSizzle(false);
+      audio.stopMusic();
       this.sizzleOn = false;
-    } else if (this.state?.player.inPuddle && !this.state.roundOver) {
-      audio.setSizzle(true, 1);
-      this.sizzleOn = true;
+    } else {
+      if (this.started && !this.state?.roundOver) {
+        audio.startMusic();
+      }
+      if (this.state?.player.inPuddle && !this.state.roundOver) {
+        audio.setSizzle(true, 1);
+        this.sizzleOn = true;
+      }
     }
   }
 
@@ -446,7 +463,9 @@ export class ChicleEngine {
     this.callbackSent = false;
     this.sizzleOn = false;
     this.dashTrailTimer = 0;
-    this.steamAccumulator = 0;
+    this.gumTrailTimer = 0;
+    this.afterimageTimer = 0;
+    this.hitStop = 0;
     this.directorEnabled = true;
 
     this.state = {
@@ -458,10 +477,14 @@ export class ChicleEngine {
       time: 0,
       player,
       objects: [],
+      powerups: [],
       sneakers: [],
       puddles: [],
       spatulas: [],
       particles: [],
+      trails: [],
+      afterimages: [],
+      banner: null,
       field,
       motes: makeMotes(WORLD_WIDTH, this.worldH, this.rng),
       stats: this.stats,
@@ -471,11 +494,17 @@ export class ChicleEngine {
       combo: 0,
       comboTimer: 0,
       maxCombo: 0,
+      feverTimer: 0,
+      mintTimer: 0,
+      magnetTimer: 0,
+      rushHour: false,
+      cameraZoom: 1,
       shake: 0,
       shakeX: 0,
       shakeY: 0,
       damageFlash: 0,
       heatFlash: 0,
+      feverFlash: 0,
       pointerActive: false,
       pointerX: 0,
       pointerY: 0,
@@ -497,11 +526,13 @@ export class ChicleEngine {
       }
     }
 
-    this.spawnTimer = 0.9;
+    this.spawnTimer = 0.85;
     this.nextSneakerAt = 5.0;
     this.nextSpatulaAt = 10.5;
     this.nextPuddleAt = 13.5;
+    this.nextPowerUpAt = 11.0;
     audio.setSizzle(false);
+    audio.setMusicState({ level: 1, combo: 0, fever: false, rushHour: false });
     this.hudDirty = true;
   }
 
@@ -513,6 +544,11 @@ export class ChicleEngine {
     const s = this.state;
     s.time += dt;
     this.updateEffectTimers(dt);
+
+    if (this.hitStop > 0 && !s.roundOver) {
+      this.hitStop = Math.max(0, this.hitStop - dt);
+      return;
+    }
 
     if (s.roundOver) {
       s.outroTimer -= dt;
@@ -530,9 +566,20 @@ export class ChicleEngine {
     s.pointerX = this.dragX;
     s.pointerY = this.dragY;
 
+    if (!s.rushHour && s.timeLeft <= RUSH_HOUR_TIME && s.timeLeft > 0) {
+      s.rushHour = true;
+      s.cameraZoom = Math.max(s.cameraZoom, 1.045);
+      s.shake = Math.max(s.shake, 5.5);
+      this.showBanner("¡HORA PICO!", "×2 PUNTOS · ¡A DEVORAR!", "#ffe27a", 2.0);
+      audio.rushHour();
+      this.vibrate([15, 25, 20]);
+      this.hudDirty = true;
+    }
+
     this.updatePlayer(dt);
     if (s.roundOver) return;
     this.updateObjects(dt);
+    this.updatePowerUps(dt);
     this.updateHazards(dt);
     if (s.roundOver) return;
     this.checkAbsorption();
@@ -541,9 +588,20 @@ export class ChicleEngine {
     this.updateSpawns(dt);
     this.updateParticles(dt);
 
+    audio.setMusicState({
+      level: s.player.level,
+      combo: s.combo,
+      fever: s.feverTimer > 0,
+      rushHour: s.rushHour,
+    });
+
     if (s.timeLeft <= 0) {
       this.finishRound("time");
     }
+  }
+
+  private showBanner(text: string, subtext: string, color: string, life = 1.65): void {
+    this.state.banner = { text, subtext, color, life, maxLife: life };
   }
 
   private updateEffectTimers(dt: number): void {
@@ -552,8 +610,43 @@ export class ChicleEngine {
       s.comboTimer = Math.max(0, s.comboTimer - dt);
       if (s.comboTimer === 0) s.combo = 0;
     }
+    if (s.feverTimer > 0) {
+      s.feverTimer = Math.max(0, s.feverTimer - dt);
+    }
+    if (s.mintTimer > 0) {
+      s.mintTimer = Math.max(0, s.mintTimer - dt);
+    }
+    if (s.magnetTimer > 0) {
+      s.magnetTimer = Math.max(0, s.magnetTimer - dt);
+    }
+    if (s.banner) {
+      s.banner.life -= dt;
+      if (s.banner.life <= 0) s.banner = null;
+    }
+
+    s.cameraZoom = lerp(s.cameraZoom, 1, 1 - Math.exp(-dt * 9.5));
     s.damageFlash = Math.max(0, s.damageFlash - dt * 2.4);
     s.heatFlash = Math.max(0, s.heatFlash - dt * 2.1);
+    s.feverFlash = Math.max(0, s.feverFlash - dt * 2.2);
+
+    // Estelas pegajosas y fantasmas de movimiento
+    if (s.trails.length > 0) {
+      let removeTrails = false;
+      for (const mark of s.trails) {
+        mark.life -= dt;
+        if (mark.life <= 0) removeTrails = true;
+      }
+      if (removeTrails) s.trails = s.trails.filter((m) => m.life > 0);
+    }
+    if (s.afterimages.length > 0) {
+      let removeAfter = false;
+      for (const ghost of s.afterimages) {
+        ghost.life -= dt;
+        if (ghost.life <= 0) removeAfter = true;
+      }
+      if (removeAfter) s.afterimages = s.afterimages.filter((g) => g.life > 0);
+    }
+
     if (s.shake > 0.04) {
       s.shake = Math.max(0, s.shake - dt * 34);
       s.shakeX = (this.rng() * 2 - 1) * s.shake * 0.55;
@@ -587,7 +680,7 @@ export class ChicleEngine {
       const dy = this.dragY - p.y;
       const dist = Math.hypot(dx, dy);
       if (dist > 4) {
-        const strength = clamp((dist - 4) / 62, 0, 1);
+        const strength = clamp((dist - 4) / 52, 0, 1);
         x = (dx / dist) * strength;
         y = (dy / dist) * strength;
         mag = Math.hypot(x, y);
@@ -600,11 +693,32 @@ export class ChicleEngine {
     return { x, y, mag };
   }
 
+  private isPlayerThreatened(): boolean {
+    const s = this.state;
+    const p = s.player;
+    if (p.latch || s.feverTimer > 0) return false;
+    for (const shoe of s.sneakers) {
+      if (shoe.phase === "warn" && !shoe.dashLatch && p.level < 3) {
+        if (Math.hypot(p.x - shoe.x, p.y - shoe.y) < shoe.radius + p.r * 0.3) {
+          return true;
+        }
+      }
+    }
+    for (const sp of s.spatulas) {
+      if (sp.phase === "warn") {
+        const dist = sp.axis === "h" ? Math.abs(p.y - sp.lane) : Math.abs(p.x - sp.lane);
+        if (dist < sp.length * 0.48 + p.r * 0.4) return true;
+      }
+    }
+    return false;
+  }
+
   private updatePlayer(dt: number): void {
     const s = this.state;
     const p = s.player;
     const f = s.field;
     const stats = this.stats;
+    const feverBoost = s.feverTimer > 0 ? 1.25 : 1;
 
     p.invuln = Math.max(0, p.invuln - dt);
     p.dashCooldown = Math.max(0, p.dashCooldown - dt);
@@ -613,25 +727,41 @@ export class ChicleEngine {
     p.blinkTimer -= dt;
     if (p.blinkTimer <= 0) p.blinkTimer = 1.9 + this.rng() * 2.5;
 
-    // Resorte de squash & stretch
-    const k = 150;
-    const c = 15;
+    // Resorte de squash & stretch más elástico y vivo
+    const k = 185;
+    const c = 14;
     p.squashVelX += (-(p.squashX - 1) * k - p.squashVelX * c) * dt;
     p.squashVelY += (-(p.squashY - 1) * k - p.squashVelY * c) * dt;
-    p.squashX = clamp(p.squashX + p.squashVelX * dt, 0.58, 1.5);
-    p.squashY = clamp(p.squashY + p.squashVelY * dt, 0.58, 1.5);
+    p.squashX = clamp(p.squashX + p.squashVelX * dt, 0.56, 1.54);
+    p.squashY = clamp(p.squashY + p.squashVelY * dt, 0.56, 1.54);
 
-    p.r = lerp(p.r, playerRadius(p.mass), 1 - Math.exp(-dt * 7));
+    p.r = lerp(p.r, playerRadius(p.mass), 1 - Math.exp(-dt * 8));
     p.level = levelForMass(p.mass);
 
-    // Expresiones temporales (feliz, daño) vs. automáticas (dash, calor, reposo)
+    // Expresiones: prioridad temporal (feliz, daño) -> automáticas (frenesí, dash, susto, calor, reposo)
     if (p.expressionTimer > 0) {
       p.expressionTimer = Math.max(0, p.expressionTimer - dt);
       if (p.expressionTimer === 0) {
-        p.expression = p.inPuddle ? "hot" : "idle";
+        p.expression =
+          s.feverTimer > 0
+            ? "fever"
+            : p.inPuddle
+              ? "hot"
+              : this.isPlayerThreatened()
+                ? "scared"
+                : "idle";
       }
     } else if (p.expression !== "latched") {
-      p.expression = p.dashTime > 0 ? "dash" : p.inPuddle ? "hot" : "idle";
+      p.expression =
+        p.dashTime > 0
+          ? "dash"
+          : s.feverTimer > 0
+            ? "fever"
+            : p.inPuddle
+              ? "hot"
+              : this.isPlayerThreatened()
+                ? "scared"
+                : "idle";
     }
 
     if (p.latch) {
@@ -646,13 +776,13 @@ export class ChicleEngine {
 
     if (p.dashTime > 0) {
       p.dashTime = Math.max(0, p.dashTime - dt);
-      const dashSpeed = stats.maxSpeed * 2.05;
-      const blend = 1 - Math.exp(-dt * 20);
+      const dashSpeed = stats.maxSpeed * feverBoost * 2.15;
+      const blend = 1 - Math.exp(-dt * 22);
       p.vx = lerp(p.vx, p.dashDirX * dashSpeed, blend);
       p.vy = lerp(p.vy, p.dashDirY * dashSpeed, blend);
       this.dashTrailTimer -= dt;
       if (this.dashTrailTimer <= 0) {
-        this.dashTrailTimer = 0.042;
+        this.dashTrailTimer = 0.036;
         this.spawnSpeedLines(
           p.x - p.dashDirX * p.r * 0.5,
           p.y - p.dashDirY * p.r * 0.5,
@@ -664,11 +794,11 @@ export class ChicleEngine {
           p.x + (this.rng() - 0.5) * p.r * 0.7,
           p.y + (this.rng() - 0.5) * p.r * 0.7,
           1,
-          ["#ff9cc5", "#ffd3e5"],
+          s.feverTimer > 0 ? ["#ffe27a", "#ff72a9", "#69f0d8"] : ["#ff9cc5", "#ffd3e5"],
           8,
           36,
           2.2,
-          4.0,
+          4.2,
         );
       }
     } else if (p.launchTime > 0) {
@@ -677,9 +807,10 @@ export class ChicleEngine {
       p.vx *= decay;
       p.vy *= decay;
     } else {
-      const targetVx = ix * stats.maxSpeed;
-      const targetVy = iy * stats.maxSpeed;
-      const blend = 1 - Math.exp(-dt * 9.5);
+      const targetVx = ix * stats.maxSpeed * feverBoost;
+      const targetVy = iy * stats.maxSpeed * feverBoost;
+      // Respuesta mucho más ágil y táctil
+      const blend = 1 - Math.exp(-dt * 15.5);
       p.vx = lerp(p.vx, targetVx, blend);
       p.vy = lerp(p.vy, targetVy, blend);
       if (Math.abs(p.vx) < 1.2 && inputMag === 0) p.vx = 0;
@@ -717,12 +848,53 @@ export class ChicleEngine {
       if (p.vy > 0) p.vy *= -0.22;
     }
 
-    const speedNorm = clamp(
-      Math.hypot(p.vx, p.vy) / stats.maxSpeed,
-      0,
-      1.7,
-    );
-    p.spin += dt * (0.45 + speedNorm * 1.35 + (p.dashTime > 0 ? 1.9 : 0));
+    const speed = Math.hypot(p.vx, p.vy);
+    const speedNorm = clamp(speed / stats.maxSpeed, 0, 1.8);
+    p.spin += dt * (0.45 + speedNorm * 1.45 + (p.dashTime > 0 ? 2.1 : 0) + (s.feverTimer > 0 ? 1.2 : 0));
+
+    // Huella pegajosa sutil sobre el concreto al deslizarse
+    this.gumTrailTimer -= dt;
+    if (speed > 45 && this.gumTrailTimer <= 0) {
+      this.gumTrailTimer = p.dashTime > 0 ? 0.03 : 0.065;
+      if (s.trails.length >= 42) s.trails.shift();
+      const trailColor =
+        s.mintTimer > 0
+          ? "rgba(116, 232, 224, 0.24)"
+          : s.feverTimer > 0
+            ? "rgba(255, 212, 92, 0.26)"
+            : "rgba(255, 114, 169, 0.22)";
+      s.trails.push({
+        x: p.x + (this.rng() - 0.5) * p.r * 0.35,
+        y: p.y + p.r * 0.25 + (this.rng() - 0.5) * p.r * 0.25,
+        r: p.r * randRange(this.rng, 0.24, 0.42),
+        life: 0.75,
+        maxLife: 0.75,
+        color: trailColor,
+      });
+    }
+
+    // Fantasmas elásticos (afterimages) en Dash, Launch o Frenesí
+    this.afterimageTimer -= dt;
+    if ((p.dashTime > 0 || p.launchTime > 0 || s.feverTimer > 0) && speed > 130 && this.afterimageTimer <= 0) {
+      this.afterimageTimer = p.dashTime > 0 ? 0.032 : 0.055;
+      if (s.afterimages.length >= 12) s.afterimages.shift();
+      s.afterimages.push({
+        x: p.x,
+        y: p.y,
+        r: p.r,
+        stretchAngle: p.stretchAngle,
+        stretchX: p.stretchX,
+        stretchY: p.stretchY,
+        life: 0.22,
+        maxLife: 0.22,
+        color:
+          s.feverTimer > 0
+            ? "#ffd45c"
+            : s.mintTimer > 0
+              ? "#7deee4"
+              : "#ff8ab8",
+      });
+    }
 
     this.updateStretchAndTentacles(dt, true);
     this.updateLook(dt, ix, iy, inputMag);
@@ -1082,16 +1254,55 @@ export class ChicleEngine {
   private updateObjects(dt: number): void {
     const s = this.state;
     const f = s.field;
+    const p = s.player;
+    const magnetRange =
+      s.magnetTimer > 0 ? 195 : s.feverTimer > 0 ? 145 : 0;
     let removed = false;
+
     for (const obj of s.objects) {
+      if (obj.dead) {
+        removed = true;
+        continue;
+      }
       obj.age += dt;
       obj.spawnAge += dt;
       obj.notifyCooldown = Math.max(0, obj.notifyCooldown - dt);
+
+      // Succión elástica: el objeto viaja rápido hacia el chicle atado a un hilo de goma
+      if (obj.pulling) {
+        obj.pullProgress += dt / Math.max(0.04, obj.pullDuration);
+        const t = clamp(obj.pullProgress, 0, 1);
+        const eased = t * t * (2.2 - 1.2 * t);
+        obj.x = lerp(obj.pullStartX, p.x, eased);
+        obj.y = lerp(obj.pullStartY, p.y, eased);
+        obj.rotation += dt * 14;
+        if (obj.pullProgress >= 1) {
+          this.absorbObject(obj, obj.pullStartX - p.x, obj.pullStartY - p.y, Math.hypot(obj.pullStartX - p.x, obj.pullStartY - p.y));
+          removed = true;
+        }
+        continue;
+      }
+
       if (obj.age >= obj.life) {
         obj.dead = true;
         removed = true;
         continue;
       }
+
+      // Atracción magnética (Imán de Azúcar o Modo Frenesí)
+      if (magnetRange > 0 && obj.level <= p.level && obj.spawnAge >= 0.14) {
+        const dx = p.x - obj.x;
+        const dy = p.y - obj.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1 && dist < magnetRange + obj.r) {
+          const pullSpeed = s.magnetTimer > 0 ? 310 : 225;
+          const strength = 1 - dist / (magnetRange + obj.r);
+          obj.x += (dx / dist) * pullSpeed * (0.45 + 0.55 * strength) * dt;
+          obj.y += (dy / dist) * pullSpeed * (0.45 + 0.55 * strength) * dt;
+          obj.rotation += dt * 5;
+        }
+      }
+
       const moving = obj.type === "hormiga" || obj.type === "paloma";
       if (moving) {
         obj.wanderTimer -= dt;
@@ -1131,15 +1342,119 @@ export class ChicleEngine {
     if (removed) s.objects = s.objects.filter((o) => !o.dead);
   }
 
+  private spawnPowerUp(): boolean {
+    const s = this.state;
+    const f = s.field;
+    if (s.powerups.length >= 1) return false;
+    const kinds: PowerUpKind[] =
+      s.puddles.length > 0 ? ["menta", "iman", "burbuja"] : ["iman", "burbuja", "menta"];
+    const kind = pickOne(this.rng, kinds);
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const x = randRange(this.rng, f.left + 44, f.right - 44);
+      const y = randRange(this.rng, f.top + 44, f.bottom - 44);
+      if (this.isSpotFree(x, y, 24, true)) {
+        const pu = createPowerUp(this.nextId, kind, x, y, this.rng);
+        this.nextId += 1;
+        s.powerups.push(pu);
+        this.spawnSparkles(x, y, 6, kind === "menta" ? "#7cf3ea" : kind === "iman" ? "#ffe27a" : "#ff8fc1");
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private updatePowerUps(dt: number): void {
+    const s = this.state;
+    const p = s.player;
+    let removed = false;
+    for (const pu of s.powerups) {
+      pu.age += dt;
+      if (pu.age >= pu.life) {
+        pu.dead = true;
+        removed = true;
+        continue;
+      }
+      const dist = Math.hypot(pu.x - p.x, pu.y - p.y);
+      if (dist <= p.r + this.stats.absorbReach + pu.r * 0.9) {
+        pu.dead = true;
+        removed = true;
+        this.activatePowerUp(pu);
+      }
+    }
+    if (removed) s.powerups = s.powerups.filter((pu) => !pu.dead);
+  }
+
+  private activatePowerUp(pu: PowerUpEntity): void {
+    const s = this.state;
+    const p = s.player;
+    audio.powerup(pu.kind);
+    this.vibrate(20);
+    p.squashVelX += 2.3;
+    p.squashVelY -= 2.0;
+    s.cameraZoom = Math.max(s.cameraZoom, 1.048);
+    s.shake = Math.max(s.shake, 5.5);
+    kickTentaclesRadial(p, 7);
+
+    if (pu.kind === "menta") {
+      s.mintTimer = 6.5;
+      // Enfría y evapora charcos activos al instante
+      for (const puddle of s.puddles) {
+        if (puddle.phase !== "evaporating") {
+          puddle.phase = "evaporating";
+          puddle.phaseT = 0;
+          this.spawnSparkles(puddle.x, puddle.y, 7, "#9cf8f2");
+        }
+      }
+      this.spawnRing(pu.x, pu.y, 20, 120, 0.5, "#8af6ee", 0.95);
+      this.spawnSparkles(pu.x, pu.y, 10, "#bdfcf7");
+      this.showBanner("¡MENTA HELADA!", "INMUNE AL CALOR · 6.5 s", "#7ef3ea", 1.5);
+    } else if (pu.kind === "iman") {
+      s.magnetTimer = 5.5;
+      this.spawnRing(pu.x, pu.y, 24, 150, 0.52, "#ffe27a", 0.95);
+      this.spawnStars(pu.x, pu.y, 10, ["#ffe27a", "#ff8ab8", "#fff4dc"]);
+      this.showBanner("¡IMÁN DE AZÚCAR!", "ATRACCIÓN MASIVA · 5.5 s", "#ffe27a", 1.5);
+    } else {
+      // Bomba Burbuja: absorbe todo lo elegible en radio 175 px y repele espátulas
+      this.hitStop = Math.max(this.hitStop, 0.045);
+      s.cameraZoom = Math.max(s.cameraZoom, 1.07);
+      s.shake = Math.max(s.shake, 10);
+      this.spawnRing(p.x, p.y, p.r * 0.8, 185, 0.48, "#ff99c8", 1);
+      this.spawnRing(p.x, p.y, p.r * 0.5, 140, 0.4, "#fff2d6", 0.9);
+      this.spawnStars(p.x, p.y, 14, ["#ff8ab8", "#ffe27a", "#fff4dc"]);
+      this.spawnGoo(p.x, p.y, 14, ["#ff8ab8", "#ffd0e3", "#ffe27a"], 60, 210, 2.8, 5.8);
+      this.showBanner("¡BOMBA BURBUJA!", "¡TODO PA' DENTRO!", "#ff8fc1", 1.45);
+
+      for (const obj of s.objects) {
+        if (obj.dead || obj.pulling || obj.level > p.level) continue;
+        if (Math.hypot(obj.x - p.x, obj.y - p.y) <= 175 + obj.r) {
+          obj.pulling = true;
+          obj.pullProgress = 0;
+          obj.pullDuration = 0.085;
+          obj.pullStartX = obj.x;
+          obj.pullStartY = obj.y;
+        }
+      }
+      // Repele espátulas activas que estén barriendo cerca
+      for (const sp of s.spatulas) {
+        if (sp.phase === "sweep") {
+          sp.hitCooldown = 1.8;
+          this.spawnSparkles(sp.x, sp.y, 6, "#fff1c9");
+        }
+      }
+    }
+    this.hudDirty = true;
+  }
+
   private checkAbsorption(): void {
     const s = this.state;
     const p = s.player;
     const reach =
-      this.stats.absorbReach + (p.dashTime > 0 ? 18 : 0);
-    let removed = false;
+      this.stats.absorbReach +
+      (p.dashTime > 0 ? 22 : 0) +
+      (s.feverTimer > 0 ? 14 : 0);
 
     for (const obj of s.objects) {
-      if (obj.dead || obj.spawnAge < 0.14) continue;
+      if (obj.dead || obj.pulling || obj.spawnAge < 0.14) continue;
       const dx = obj.x - p.x;
       const dy = obj.y - p.y;
       const dist = Math.hypot(dx, dy);
@@ -1147,9 +1462,14 @@ export class ChicleEngine {
       if (dist > limit) continue;
 
       if (obj.level <= p.level) {
-        this.absorbObject(obj, dx, dy, dist);
-        removed = true;
-        if (s.roundOver) break;
+        // Inicia succión elástica con hilo de chicle hacia el cuerpo
+        obj.pulling = true;
+        obj.pullProgress = 0;
+        obj.pullDuration = p.dashTime > 0 || s.feverTimer > 0 ? 0.065 : 0.105;
+        obj.pullStartX = obj.x;
+        obj.pullStartY = obj.y;
+        const dirLen = dist || 1;
+        kickTentacles(p, dx / dirLen, dy / dirLen, 1.5);
       } else if (obj.notifyCooldown <= 0) {
         obj.notifyCooldown = 1.5;
         this.addText(
@@ -1162,15 +1482,36 @@ export class ChicleEngine {
         );
       }
     }
-    if (removed) s.objects = s.objects.filter((o) => !o.dead);
   }
 
   private nextCombo(): number {
     const s = this.state;
     s.combo = s.comboTimer > 0 ? s.combo + 1 : 1;
-    s.comboTimer = 2.6;
+    s.comboTimer = COMBO_WINDOW;
     s.maxCombo = Math.max(s.maxCombo, s.combo);
-    return 1 + Math.min(10, s.combo - 1) * 0.08;
+
+    // Cada 8 bocados seguidos enciende Modo Frenesí ("¡CHICLE FURIOSO!")
+    if (s.combo > 0 && s.combo % FEVER_COMBO_STEP === 0) {
+      const wasActive = s.feverTimer > 0;
+      s.feverTimer = FEVER_DURATION;
+      s.feverFlash = 1;
+      s.cameraZoom = Math.max(s.cameraZoom, 1.06);
+      s.shake = Math.max(s.shake, 7);
+      this.hitStop = Math.max(this.hitStop, 0.04);
+      audio.feverStart();
+      this.vibrate([18, 22, 26]);
+      this.showBanner(
+        wasActive ? "¡FRENESÍ EXTENDIDO!" : "¡MODO FRENESÍ!",
+        "×2.5 PUNTOS · IMÁN · VELOCIDAD",
+        "#ffd45c",
+        1.75,
+      );
+      this.spawnRing(s.player.x, s.player.y, s.player.r * 0.7, 130, 0.55, "#ffe27a", 1);
+      this.spawnStars(s.player.x, s.player.y, 14, ["#ffe27a", "#ff72a9", "#7cf3ea", "#fff4dc"]);
+      kickTentaclesRadial(s.player, 8);
+    }
+
+    return 1 + Math.min(12, s.combo - 1) * 0.1;
   }
 
   private absorbObject(obj: WorldObject, dx: number, dy: number, dist: number): void {
@@ -1180,7 +1521,11 @@ export class ChicleEngine {
     obj.dead = true;
 
     const comboMult = this.nextCombo();
-    const scoreGain = Math.round(def.points * this.stats.valueMultiplier * comboMult);
+    const feverMult = s.feverTimer > 0 ? 2.5 : 1;
+    const rushMult = s.rushHour ? 2 : 1;
+    const scoreGain = Math.round(
+      def.points * this.stats.valueMultiplier * comboMult * feverMult * rushMult,
+    );
     const oldLevel = levelForMass(p.mass);
     s.score += scoreGain;
     s.absorbed += 1;
@@ -1188,11 +1533,16 @@ export class ChicleEngine {
     p.mass += def.mass;
     p.level = levelForMass(p.mass);
     p.absorbPulse = 1;
-    p.squashVelX += 1.7;
-    p.squashVelY -= 1.5;
+    p.squashVelX += 2.1 + def.level * 0.2;
+    p.squashVelY -= 1.8 + def.level * 0.18;
     if (p.expressionTimer <= 0 && !p.latch) {
-      p.expression = "happy";
-      p.expressionTimer = 0.48;
+      p.expression = s.feverTimer > 0 ? "fever" : "happy";
+      p.expressionTimer = 0.45;
+    }
+
+    // Reembolso táctil de cooldown de Estirar cada 3 bocados
+    if (s.absorbed % 3 === 0 && p.dashCooldown > 0) {
+      p.dashCooldown = Math.max(0, p.dashCooldown - 0.4);
     }
 
     p.attachedCount += 1;
@@ -1204,39 +1554,64 @@ export class ChicleEngine {
     this.limitAttachedVisuals(false);
 
     const dirLength = dist || 1;
-    kickTentacles(p, -dx / dirLength, -dy / dirLength, 2.2 + def.level * 0.8);
+    kickTentacles(p, -dx / dirLength, -dy / dirLength, 2.5 + def.level * 0.9);
 
-    // Partículas
-    const burstColors = [...def.colors, "#ff8ab8", "#ffd0e3"];
+    // Partículas y micro-impacto
+    const burstColors =
+      s.feverTimer > 0
+        ? ["#ffe27a", "#ff72a9", "#7cf3ea", ...def.colors]
+        : [...def.colors, "#ff8ab8", "#ffd0e3"];
     this.spawnGoo(
-      obj.x,
-      obj.y,
-      4 + def.level * 2,
+      p.x + (dx / dirLength) * p.r * 0.35,
+      p.y + (dy / dirLength) * p.r * 0.35,
+      5 + def.level * 2,
       burstColors,
-      36,
-      105 + def.level * 28,
-      2.2,
-      3.4 + def.level * 0.55,
+      44,
+      125 + def.level * 30,
+      2.4,
+      3.8 + def.level * 0.6,
     );
-    if (def.level >= 3) {
+    this.spawnRing(
+      p.x,
+      p.y,
+      p.r * 0.72,
+      p.r + 22 + def.level * 6,
+      0.28,
+      s.feverTimer > 0 ? "#ffe27a" : "#ffe8f3",
+      0.7,
+    );
+    if (def.level >= 3 || s.combo >= 6) {
       this.spawnStars(
-        obj.x,
-        obj.y - 4,
-        def.level === 4 ? 7 : 4,
+        p.x,
+        p.y - 6,
+        def.level === 4 ? 9 : 5,
         ["#ffe27a", "#fff4dc", def.colors[0]],
       );
-      this.spawnRing(obj.x, obj.y, obj.r * 0.6, 30 + def.level * 7, 0.4, "#fff1c4", 0.85);
     }
+    if (def.rare) {
+      this.hitStop = Math.max(this.hitStop, 0.032);
+      s.cameraZoom = Math.max(s.cameraZoom, 1.032);
+      s.shake = Math.max(s.shake, 4.2);
+    } else if (s.combo >= 5) {
+      s.shake = Math.max(s.shake, 2.2);
+    }
+
+    const labelColor =
+      s.feverTimer > 0
+        ? "#ffd45c"
+        : s.combo >= 4
+          ? "#ffe27a"
+          : "#fff7e4";
     this.addText(
-      obj.x,
-      obj.y - obj.r - 8,
+      p.x + (this.rng() - 0.5) * 18,
+      p.y - p.r - 12,
       `+${scoreGain}`,
-      s.combo >= 3 ? "#ffe27a" : "#fff7e4",
-      17 + Math.min(6, def.level * 2),
-      0.9,
+      labelColor,
+      18 + Math.min(8, def.level * 2 + (s.feverTimer > 0 ? 3 : 0)),
+      0.92,
     );
 
-    audio.squish(def.level, s.combo);
+    audio.squish(def.level, s.combo, def.rare);
     if (def.rare) this.vibrate(15);
 
     const newLevel = levelForMass(p.mass);
@@ -1255,19 +1630,20 @@ export class ChicleEngine {
     p.expression = "happy";
     p.expressionTimer = 1.35;
     p.absorbPulse = 1;
-    p.squashVelX += 2.4;
-    p.squashVelY -= 2.1;
-    kickTentaclesRadial(p, 7);
-    this.addText(p.x, p.y - p.r - 38, `¡NIVEL ${newLevel}!`, "#ffe27a", 28, 1.3);
-    this.addText(p.x, p.y - p.r - 8, `+${bonus} de bonus`, "#fff4dc", 15, 1.0);
-    this.spawnRing(p.x, p.y, p.r * 0.7, 90, 0.55, "#ffe9f3", 0.95);
-    this.spawnRing(p.x, p.y, p.r * 1.0, 64, 0.65, "#ffe27a", 0.8);
-    this.spawnStars(p.x, p.y, 12, ["#ffe27a", "#ff9cc5", "#fff4dc"]);
-    this.spawnSparkles(p.x + (this.rng() - 0.5) * p.r, p.y - p.r * 0.5, 9, "#fff6d5");
-    this.spawnGoo(p.x, p.y, 9, ["#ffb3d3", "#ff7fb3", "#fff0d6"], 45, 160, 2.6, 5.2);
+    p.squashVelX += 2.8;
+    p.squashVelY -= 2.4;
+    this.hitStop = Math.max(this.hitStop, 0.048);
+    s.cameraZoom = Math.max(s.cameraZoom, 1.065);
+    kickTentaclesRadial(p, 8);
+    this.showBanner(`¡NIVEL ${newLevel}!`, `${levelName(newLevel)} · +${bonus} PTS`, "#ffe27a", 1.55);
+    this.spawnRing(p.x, p.y, p.r * 0.7, 110, 0.55, "#ffe9f3", 0.95);
+    this.spawnRing(p.x, p.y, p.r * 1.0, 80, 0.65, "#ffe27a", 0.85);
+    this.spawnStars(p.x, p.y, 16, ["#ffe27a", "#ff9cc5", "#fff4dc", "#7cf3ea"]);
+    this.spawnSparkles(p.x + (this.rng() - 0.5) * p.r, p.y - p.r * 0.5, 10, "#fff6d5");
+    this.spawnGoo(p.x, p.y, 11, ["#ffb3d3", "#ff7fb3", "#fff0d6"], 50, 175, 2.8, 5.4);
     audio.levelUp();
-    this.vibrate(15);
-    s.shake = Math.max(s.shake, 6);
+    this.vibrate([18, 20, 24]);
+    s.shake = Math.max(s.shake, 7.5);
 
     // Regalito del director: dos objetos alcanzables cerca de tu nueva talla.
     for (let i = 0; i < 2; i += 1) {
@@ -1416,10 +1792,16 @@ export class ChicleEngine {
     if (p.invuln > 0.03 || p.latch) return;
 
     const canLatch =
-      p.dashTime > 0 || p.latchGrace > 0 || shoe.dashLatch || p.level >= 3;
+      p.dashTime > 0 || p.latchGrace > 0 || shoe.dashLatch || p.level >= 3 || s.feverTimer > 0;
     const insideRing = dist <= hitRadius;
     const latchWindow = shoe.dashLatch && canLatch && dist <= hitRadius + 88;
-    if (!insideRing && !latchWindow) return;
+    if (!insideRing && !latchWindow) {
+      if (!shoe.nearMissDone && dist <= hitRadius + 46) {
+        shoe.nearMissDone = true;
+        this.awardNearMiss(p.x, p.y - p.r - 22);
+      }
+      return;
+    }
 
     if (canLatch && (insideRing || latchWindow)) {
       const bonus = Math.round((130 + p.level * 20) * this.stats.valueMultiplier);
@@ -1430,6 +1812,8 @@ export class ChicleEngine {
       s.score += comboBonus;
       const totalBonus = bonus + comboBonus;
 
+      this.hitStop = Math.max(this.hitStop, 0.042);
+      s.cameraZoom = Math.max(s.cameraZoom, 1.055);
       p.latch = {
         shoe,
         timer: 0.64,
@@ -1447,27 +1831,27 @@ export class ChicleEngine {
       p.expression = "latched";
       p.expressionTimer = 0;
       p.absorbPulse = 1;
-      p.squashVelX += 2;
-      p.squashVelY -= 1.6;
+      p.squashVelX += 2.4;
+      p.squashVelY -= 1.9;
 
       this.addText(
         p.x,
         p.y - p.r - 34,
         `¡A LA SUELA! +${totalBonus}`,
         "#ffe27a",
-        21,
+        22,
         1.2,
       );
-      this.spawnRing(p.x, p.y, p.r * 0.7, 72, 0.42, "#fff1c9", 0.9);
-      this.spawnStars(p.x, p.y - 6, 6, ["#ffe27a", "#ff9cc5", "#fff4dc"]);
-      this.spawnSparkles(p.x, p.y - p.r * 0.5, 6, "#fff6d5");
+      this.spawnRing(p.x, p.y, p.r * 0.7, 84, 0.44, "#fff1c9", 0.95);
+      this.spawnStars(p.x, p.y - 6, 8, ["#ffe27a", "#ff9cc5", "#fff4dc"]);
+      this.spawnSparkles(p.x, p.y - p.r * 0.5, 7, "#fff6d5");
       audio.coin();
-      this.vibrate(15);
+      this.vibrate(18);
       this.hudDirty = true;
       return;
     }
 
-    // Aplastado: pierde 28 % de su masa
+    // Aplastado: pierde CRUSH_MASS_LOSS de su masa
     const awayLength = dist || 1;
     let awayX = -dx / awayLength;
     let awayY = -dy / awayLength;
@@ -1606,10 +1990,9 @@ export class ChicleEngine {
       if (sp.hitCooldown <= 0 && !p.latch && p.invuln <= 0.03) {
         const along = sp.length / 2 - 8 + p.r * 0.3;
         const thick = 22 + p.r * 0.55;
-        const hitH =
-          sp.axis === "h"
-            ? Math.abs(p.x - sp.x) < thick && Math.abs(p.y - sp.y) < along
-            : Math.abs(p.y - sp.y) < thick && Math.abs(p.x - sp.x) < along;
+        const dMain = sp.axis === "h" ? Math.abs(p.x - sp.x) : Math.abs(p.y - sp.y);
+        const dCross = sp.axis === "h" ? Math.abs(p.y - sp.y) : Math.abs(p.x - sp.x);
+        const hitH = dMain < thick && dCross < along;
         if (hitH) {
           let lvx: number;
           let lvy: number;
@@ -1636,6 +2019,9 @@ export class ChicleEngine {
             this.spawnDust(p.x, p.y, 5, p.r * 0.5);
           }
           if (s.roundOver) break;
+        } else if (!sp.nearMissDone && dMain < thick + 28 && dCross < along + 32) {
+          sp.nearMissDone = true;
+          this.awardNearMiss(p.x, p.y - p.r - 20);
         }
       }
 
@@ -1657,6 +2043,21 @@ export class ChicleEngine {
         (sp) => !(sp as SpatulaEntity & { done?: boolean }).done,
       );
     }
+  }
+
+  private awardNearMiss(x: number, y: number): void {
+    const s = this.state;
+    const bonus = Math.round(75 * this.stats.valueMultiplier * (s.rushHour ? 2 : 1));
+    s.score += bonus;
+    if (s.combo > 0) {
+      s.comboTimer = Math.max(s.comboTimer, COMBO_WINDOW * 0.9);
+    }
+    this.addText(x, y, `¡POR UN PELO! +${bonus}`, "#7cf3ea", 18, 1.05);
+    this.spawnRing(s.player.x, s.player.y, s.player.r * 0.7, s.player.r + 44, 0.35, "#7cf3ea", 0.9);
+    this.spawnSparkles(s.player.x, s.player.y, 7, "#bdfcf7");
+    audio.nearMiss();
+    this.vibrate(12);
+    this.hudDirty = true;
   }
 
   private applyImpactDamage(
@@ -1686,16 +2087,17 @@ export class ChicleEngine {
     p.vx = launchVx;
     p.vy = launchVy;
     if (crush) {
-      p.squashX = 1.34;
-      p.squashY = 0.65;
+      p.squashX = 1.38;
+      p.squashY = 0.62;
       p.squashVelX = 0;
       p.squashVelY = 0;
     } else {
-      p.squashVelX += 1.8;
-      p.squashVelY -= 1.5;
+      p.squashVelX += 2.0;
+      p.squashVelY -= 1.7;
     }
+    this.hitStop = Math.max(this.hitStop, crush ? 0.052 : 0.036);
     s.damageFlash = 1;
-    s.shake = Math.max(s.shake, crush ? 15 : 11);
+    s.shake = Math.max(s.shake, crush ? 16 : 12);
     s.combo = 0;
     s.comboTimer = 0;
     this.limitAttachedVisuals(true);
@@ -1725,6 +2127,7 @@ export class ChicleEngine {
     const s = this.state;
     const p = s.player;
     const f = s.field;
+    const heatImmune = s.mintTimer > 0 || s.feverTimer > 0;
     let inAny = false;
     let removed = false;
     let entered: PuddleEntity | null = null;
@@ -1756,7 +2159,6 @@ export class ChicleEngine {
 
       // Vapor y burbujas ambientales
       if (puddle.phase !== "evaporating") {
-        this.steamAccumulator += dt * this.rng();
         if (this.rng() < dt * (puddle.phase === "forming" ? 3.2 : 5.2)) {
           const a = this.rng() * Math.PI * 2;
           const rad = Math.sqrt(this.rng()) * puddle.r * 0.62;
@@ -1779,7 +2181,7 @@ export class ChicleEngine {
       }
 
       const prevInside = puddle.wasInside;
-      const harmful = puddle.phase === "active" && !p.latch;
+      const harmful = puddle.phase === "active" && !p.latch && !heatImmune;
       const d = Math.hypot(p.x - puddle.x, p.y - puddle.y);
       const inside = harmful && d < puddle.r * 0.9 + p.r * 0.2;
       puddle.wasInside = inside;
@@ -1877,17 +2279,26 @@ export class ChicleEngine {
 
     this.spawnTimer -= dt;
     const maxObjects =
-      20 + Math.min(5, Math.floor(elapsed / 18)) + (p.level >= 3 ? 2 : 0);
+      20 +
+      Math.min(5, Math.floor(elapsed / 18)) +
+      (p.level >= 3 ? 2 : 0) +
+      (s.rushHour ? 4 : 0);
     if (this.spawnTimer <= 0 && s.objects.length < maxObjects) {
-      const batch = s.objects.length < 14 ? 2 : 1;
+      const batch = s.objects.length < 14 || s.rushHour ? 2 : 1;
       for (let i = 0; i < batch && s.objects.length < maxObjects; i += 1) {
         this.spawnRandomObject();
       }
-      this.spawnTimer = clamp(
-        randRange(this.rng, 0.56, 0.9) - elapsed * 0.0035,
-        0.34,
-        0.9,
+      const baseTimer = clamp(
+        randRange(this.rng, 0.54, 0.86) - elapsed * 0.0035,
+        0.32,
+        0.86,
       );
+      this.spawnTimer = s.rushHour ? baseTimer * 0.68 : baseTimer;
+    }
+
+    if (elapsed >= this.nextPowerUpAt) {
+      const spawned = this.spawnPowerUp();
+      this.nextPowerUpAt = elapsed + (spawned ? randRange(this.rng, 13.5, 17.5) : 2.5);
     }
 
     if (elapsed >= this.nextSneakerAt) {
@@ -2328,6 +2739,13 @@ export class ChicleEngine {
     const s = this.state;
     if (!s) return;
     const p = s.player;
+    const activePowerUp: PowerUpKind | null =
+      s.magnetTimer > 0 ? "iman" : s.mintTimer > 0 ? "menta" : null;
+    const powerUpTimer =
+      activePowerUp === "iman" ? s.magnetTimer : activePowerUp === "menta" ? s.mintTimer : 0;
+    const powerUpMax =
+      activePowerUp === "iman" ? 5.5 : activePowerUp === "menta" ? 6.5 : 1;
+
     const hud: HudState = {
       score: Math.round(s.score),
       mass: Math.round(p.mass * 10) / 10,
@@ -2339,6 +2757,13 @@ export class ChicleEngine {
       stickyEarned: Math.max(0, Math.floor(s.score / 20)),
       combo: s.combo > 1 ? s.combo : 0,
       comboTimer: s.comboTimer,
+      comboMax: COMBO_WINDOW,
+      feverTimer: s.feverTimer,
+      feverMax: FEVER_DURATION,
+      activePowerUp,
+      powerUpTimer,
+      powerUpMax,
+      rushHour: s.rushHour,
       dashCooldown: p.dashCooldown,
       dashCooldownMax: this.stats.dashCooldown,
       dashReady:
